@@ -38,7 +38,7 @@ Use `/acc export` or **Export saved totals** under Data & Reporting to open a co
 ## Extra information
 Accountant includes a "cache box" that will 'hide' gold from the total displayed in the main window or the LDB. It in no way changes the gold you have.
 
-The money information is saved for each character on each realm. You must log in to each character before it can be shown in Accountant; balances for offline characters are their last saved values.
+The money information is saved for each character on each realm. You must log in to each character before it can be shown in Accountant; balances for offline characters are their last saved values. Accountant retains the last valid wallet balance on logout or reload rather than recording transient zero balances during world transitions.
 
 Accountant is Data Broker compliant.
 

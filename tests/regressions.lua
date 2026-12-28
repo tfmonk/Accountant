@@ -225,6 +225,8 @@ Accountant_SaveData={
 local player=Accountant_SaveData["Silvermoon-Hero"]
 SC.RegisterEvents(AccountantFrame)
 SC.OnEvent("ACCOUNT_MONEY") -- early event must be ignored
+SC.OnEvent("UNIT_NAME_UPDATE","player") -- name may be known before money is safe
+eq(SC.got_name,false,"early name update does not initialize transient balance")
 SC.OnEvent("PLAYER_ENTERING_WORLD")
 flush()
 eq(player.data.LOOT.Total.In,5000,"existing lifetime amount retained")
@@ -571,8 +573,50 @@ SC.LeftButton_OnClick()
 eq(AccountantFrame:IsShown(),false,"keybind toggle closes addon")
 eq(BINDING_NAME_ACCOUNTANTTOG,"Toggle Accountant","binding has usable display name")
 assert(AccountantFrame.events.TRADE_CLOSED and AccountantFrame.events.TRADE_ACCEPT_UPDATE,"trade event registration")
+-- Leaving/reloading can return zero despite a positive wallet balance.
+-- Preserve the last valid balance and never record a corresponding false gain.
+local liveMoney, liveBank = money, bank
+local unknownIn, unknownOut = player.data.OTHER.Total.In, player.data.OTHER.Total.Out
+money=0
 SC.OnEvent("PLAYER_LEAVING_WORLD")
 eq(player.options.current_tab,1,"save current tab on leaving world")
+eq(player.options.totalcash,liveMoney,"logout preserves last live balance")
+eq(player.data.OTHER.Total.Out,unknownOut,"logout zero is not an expense")
+SC.OnEvent("PLAYER_MONEY")
+SC.OnEvent("ACCOUNT_MONEY")
+SC.OnEvent("UNIT_NAME_UPDATE","player")
+eq(player.options.totalcash,liveMoney,"late events cannot overwrite balance")
+flush()
+money=liveMoney
+SC.OnEvent("PLAYER_ENTERING_WORLD")
+eq(player.data.OTHER.Total.In,unknownIn,"entering world does not invent matching revenue")
+eq(player.data.OTHER.Total.Out,unknownOut,"entering world does not invent matching expense")
+-- A real money event immediately before logout must still settle correctly.
+SC.OnEvent("BANKFRAME_OPENED")
+local bankOut=player.data.BANK.Total.Out
+money,bank=liveMoney-100,liveBank+100
+SC.OnEvent("PLAYER_MONEY")
+SC.OnEvent("ACCOUNT_MONEY")
+money,bank=0,0 -- simulate APIs shutting down before the scheduled settlement
+SC.OnEvent("PLAYER_LEAVING_WORLD")
+eq(player.options.totalcash,liveMoney-100,"settle bank from last live observation")
+eq(player.data.BANK.Total.Out,bankOut,"pending internal transfer is not an expense")
+eq(player.data.OTHER.Total.Out,unknownOut,"bank logout does not invent Unknown expenditure")
+flush()
+money,bank=liveMoney-100,liveBank+100
+SC.OnEvent("PLAYER_ENTERING_WORLD")
+eq(player.data.OTHER.Total.In,unknownIn,"bank reload does not invent Unknown revenue")
+-- Zero is valid while playing: don't hide actual transactions that empty the wallet.
+SC.OnEvent("MERCHANT_SHOW")
+local realBeforeZero=money
+local merchantOut=player.data.MERCH.Total.Out
+money=0
+SC.OnEvent("PLAYER_MONEY")
+eq(player.options.totalcash,0,"real zero balance retained in active world")
+eq(player.data.MERCH.Total.Out,merchantOut+realBeforeZero,"real expenditure to zero is tracked")
+money=realBeforeZero
+SC.OnEvent("PLAYER_MONEY")
+SC.OnEvent("MERCHANT_CLOSED")
 flush()
 -- Management choices must be fresh on every settings visit and action.
 Accountant_SaveData["ARealm-DeleteMe"]=record(100,"Alliance","01/04/27",5)

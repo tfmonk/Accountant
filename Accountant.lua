@@ -36,6 +36,11 @@ SC.bankwarbandcash = 0;
 -- Only the presentation is throttled; gold is recorded at the event.
 local refreshPending = false
 local bankRefreshPending = false
+local bankRefreshGeneration = 0
+local pendingBankCash, pendingBankBalance
+-- PLAYER_LEAVING_WORLD can report a transient zero balance during teardown.
+-- Never sample GetMoney until PLAYER_ENTERING_WORLD has made the player live.
+local worldActive = false
 local tradeExpected, tradeExpires
 local repairExpected, repairExpires
 local repairCandidate, confirmedRepair
@@ -832,7 +837,7 @@ function SC.ScheduleRefresh()
 	refreshPending = true
 	C_Timer.After(0.1, function()
 		refreshPending = false
-		if not SC.got_name or not SC.data then return end
+		if not worldActive or not SC.got_name or not SC.data then return end
 		if AccountantFrame:IsVisible() then SC.ShowValues() end
 		SC:LDB_Update()
 	end)
@@ -1782,8 +1787,10 @@ function SC.OnEvent(event, arg1, arg2)
 			);
 	end
 	--]]
+	if event == "PLAYER_ENTERING_WORLD" then worldActive = true end
 	if ( event == "UNIT_NAME_UPDATE" and arg1 == "player" )
 		or (event=="PLAYER_ENTERING_WORLD") then
+		if not worldActive then return end
 		if (SC.got_name) then
 			if event == "PLAYER_ENTERING_WORLD" then
 				SC.RefreshConnectedRealms()
@@ -1791,6 +1798,8 @@ function SC.OnEvent(event, arg1, arg2)
 					and SC.show_toons ~= SC.AllDropdown then SC.show_toons = SC.AllDropdown end
 				SC.CharDropDown_Setup()
 				SC.RollPeriods()
+				-- Reconcile only now, when GetMoney again reports the live balance.
+				SC.UpdateLog()
 				SC.ScheduleRefresh()
 			end
 			return
@@ -1812,9 +1821,22 @@ function SC.OnEvent(event, arg1, arg2)
 		end
 		return;
 	end
-	if not SC.got_name or not SC.data then return end
-	if ( event == "PLAYER_LEAVING_WORLD") then
-		if SC.bankopened then SC.FlushBankMoney() else SC.UpdateLog() end
+	if event == "PLAYER_LEAVING_WORLD" then
+		worldActive = false
+		if not SC.got_name or not SC.data then return end
+		-- Only a bank observation captured while the player was still live is
+		-- safe to settle. Never read GetMoney or the bank during world teardown.
+		if SC.bankopened and pendingBankCash ~= nil and pendingBankBalance ~= nil then
+			SC.FlushBankMoney(pendingBankCash, pendingBankBalance)
+		end
+		pendingBankCash, pendingBankBalance = nil, nil
+		bankRefreshGeneration = bankRefreshGeneration + 1
+		bankRefreshPending = false
+		SC.bankopened, SC.could_repair = false, false
+		SC.mode, SC.sender, SC.refund_mode = "", "", ""
+		tradeExpected, tradeExpires = nil, nil
+		repairExpected, repairExpires, repairCandidate, confirmedRepair = nil, nil, nil, nil
+		-- Retain the last reliable balance, not a transient zero on logout.
 		-- save the current tab for next login
 		Accountant_SaveData[Accountant.player]["options"]["current_tab"] =
 			SC.current_tab
@@ -1822,6 +1844,7 @@ function SC.OnEvent(event, arg1, arg2)
 			SC.show_toons
 		return;
 	end
+	if not worldActive or not SC.got_name or not SC.data then return end
 	if event == "MERCHANT_SHOW" then
 		SC.mode = "MERCH"
 		SC.could_repair = CanMerchantRepair()
@@ -1951,8 +1974,9 @@ function SC.OnEvent(event, arg1, arg2)
 		SC.mode = "";
 	elseif event == "BANKFRAME_OPENED" then
 		SC.UpdateLog()
-		SC.bankcash = GetMoney()
+		SC.bankcash = SC.last_money
 		SC.bankwarbandcash = C_Bank.FetchDepositedMoney(2) or 0
+		pendingBankCash, pendingBankBalance = nil, nil
 		SC.bankopened = true
 		SC.mode = "BANK"
 	elseif event == "BANKFRAME_CLOSED" then
@@ -1971,10 +1995,12 @@ end
 
 -- ACCOUNT_MONEY and PLAYER_MONEY can arrive in either order. Settle only
 -- banking events together; never use the bank snapshots when the bank is closed.
-function SC.FlushBankMoney()
+function SC.FlushBankMoney(cash, bank)
 	if not SC.bankopened then return end
-	local cash = GetMoney()
-	local bank = C_Bank.FetchDepositedMoney(2) or 0
+	if not worldActive and (cash == nil or bank == nil) then return end
+	cash = cash or GetMoney()
+	bank = bank or C_Bank.FetchDepositedMoney(2) or 0
+	pendingBankCash, pendingBankBalance = nil, nil
 	local cashDelta = cash - SC.bankcash
 	local bankDelta = bank - SC.bankwarbandcash
 	local recorded = cashDelta
@@ -1984,16 +2010,22 @@ function SC.FlushBankMoney()
 		recorded = cashDelta - math.min(cashDelta, -bankDelta)
 	end
 	SC.bankcash, SC.bankwarbandcash = cash, bank
-	SC.UpdateLog("BANK", recorded)
+	SC.UpdateLog("BANK", recorded, cash)
 	SC.ScheduleRefresh()
 end
 
 function SC.ScheduleBankMoney()
+	if not worldActive or not SC.bankopened then return end
+	-- Keep the most recent live observation for a logout before the timer fires.
+	pendingBankCash = GetMoney()
+	pendingBankBalance = C_Bank.FetchDepositedMoney(2) or 0
 	if bankRefreshPending then return end
 	bankRefreshPending = true
+	local generation = bankRefreshGeneration
 	C_Timer.After(0.1, function()
+		if generation ~= bankRefreshGeneration then return end
 		bankRefreshPending = false
-		if SC.bankopened then SC.FlushBankMoney() end
+		if worldActive and SC.bankopened then SC.FlushBankMoney() end
 	end)
 end
 
@@ -2288,10 +2320,10 @@ function SC.Print2(msg)
 	ChatFrame4:AddMessage(format("Accountant: "..msg));
 end
 
-function SC.UpdateLog(explicitMode, recordedDelta)
-	if not SC.data then return end
+function SC.UpdateLog(explicitMode, recordedDelta, observedCash)
+	if not SC.data or (not worldActive and observedCash == nil) then return end
 	SC.RollPeriods()
-	SC.current_money = GetMoney()
+	SC.current_money = observedCash or GetMoney()
 	Accountant_SaveData[SC.player].options.totalcash = SC.current_money
 	Accountant_SaveData[SC.player].options.lastseen = Accountant_SaveData[SC.player].options.date
 	local diff = SC.current_money - SC.last_money
