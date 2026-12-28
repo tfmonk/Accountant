@@ -1,7 +1,14 @@
 ## v 12.0.0
 
-> [!WARNING]
-> **Month and Year totals are NOT retroactive.** If you are upgrading from a version without these reports, tracking starts on your first login after upgrading to 12.0.0. Income and expenditure from before that point cannot be included, even if they are already recorded in your lifetime totals. Your first month and year will therefore show partial totals unless tracking begins at the start of the calendar period. Existing lifetime totals are preserved.
+---
+
+### ⚠️ IMPORTANT: MONTH AND YEAR TOTALS ARE NOT RETROACTIVE
+
+**Month and Year report the CURRENT calendar month and calendar year, not the previous month/year or a rolling 30/365-day period.** Month resets on the first day of each month; Year resets on 1 January.
+
+**If you are upgrading from a version without these reports, tracking starts on your first login after upgrading to 12.0.0.** Previous income and expenditure CANNOT be included retrospectively. Your first month and year may therefore contain only partial totals, not the full calendar period. Your existing lifetime totals are preserved.
+
+---
 
 ### Reporting and gold display
 
