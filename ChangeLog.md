@@ -1,9 +1,12 @@
 ## v 12.0.0
 
+> [!WARNING]
+> **Month and Year totals are NOT retroactive.** If you are upgrading from a version without these reports, tracking starts on your first login after upgrading to 12.0.0. Income and expenditure from before that point cannot be included, even if they are already recorded in your lifetime totals. Your first month and year will therefore show partial totals unless tracking begins at the start of the calendar period. Existing lifetime totals are preserved.
+
 ### Reporting and gold display
 
 - Added calendar Month and Year reports alongside Session, Day, Week and Total, including category income, expenditure and net profit/loss. Month and Year appear between Week and Total. (#49, #53, #31)
-- Added period-start and tracking-since information so partial month/year totals are clearly identified. Month/year tracking begins on upgrade; historical totals cannot be reconstructed from existing aggregate data.
+- Added period-start and tracking-since information so partial month/year totals are clearly identified.
 - Added a **Use coin icons** option in General to switch gold, silver and copper between icons and the traditional g/s/c letters (the default). Added a separate **Gold only on broker** option that hides silver and copper on the broker without changing saved amounts. (#25)
 - Added independent broker options for total gold, profit/loss and the minimap tooltip, with a reporting period selector for all six periods. The selector follows the ledger tab order while retaining the existing saved setting IDs. Improved broker balance and category tooltip calculations. (#25, #31)
 - Added **Export saved totals** under Data & Reporting and the `/acc export` command. Copy tab-separated data for every saved character, category and period, including income/expenses in raw copper, period dates, last saved balances, cache amounts and last-seen dates. (#40)
