@@ -222,6 +222,8 @@ Accountant_SaveData={
     ["NotSilvermoon-Hero"]=record(2500,"Alliance","12/28/26"),
     ["Other-Hero"]=record(2500,"Alliance","12/28/26"),
 }
+Accountant_SaveData["Other-Hero"].options.date="2026-12-28"
+Accountant_SaveData["Other-Hero"].options.dateweek="2026-12-27"
 local player=Accountant_SaveData["Silvermoon-Hero"]
 SC.RegisterEvents(AccountantFrame)
 SC.OnEvent("ACCOUNT_MONEY") -- early event must be ignored
@@ -236,7 +238,12 @@ eq(player.data.LOOT.Session.In,0,"session reset")
 eq(player.data.LOOT.Month.In,0,"no false monthly backfill")
 eq(player.data.LOOT.Year.In,0,"no false yearly backfill")
 eq(Accountant_SaveData["ConnectedRealm-Hero"].data.LOOT.Day.In,0,"stale alt's day reset")
-eq(Accountant_SaveData["ConnectedRealm-Hero"].options.lastseen,"12/25/26","alt last seen preserved")
+eq(Accountant_SaveData["ConnectedRealm-Hero"].options.lastseen,"2026-12-25","alt last seen preserved in ISO")
+eq(player.options.date,"2026-12-28","numeric legacy day normalized to ISO")
+eq(player.options.dateweek,"2026-12-27","numeric legacy week normalized to ISO")
+eq(Accountant_SaveData["Other-Hero"].data.LOOT.Day.In,50,"existing ISO day retained")
+eq(Accountant_SaveData["Other-Hero"].data.LOOT.Week.In,60,"existing ISO week retained")
+eq(Accountant_SaveData["Other-Hero"].legacyPeriodBackup,nil,"ISO dates do not trigger legacy archive")
 eq(SC.GetCashForAllToons(false),105000,"connected character included; overlapping realm names excluded")
 eq(SC.CharacterLabel("Silvermoon-Hero"),"Hero-Silvermoon","name-realm display")
 eq(SC.CharacterLabel("ConnectedRealm-Hero"),"Hero-ConnectedRealm","same name remains distinguished by realm")
@@ -350,6 +357,32 @@ eq(AccountantFrameExtraValue:GetText(),"2026-12-28","partial year tracking date"
 SC.Tab_OnClick(AccountantFrameTab3)
 eq(AccountantFrameExtra:GetText(),"Week Start:","week start label")
 eq(AccountantFrameExtraValue:GetText(),player.options.dateweek,"week start date")
+local dateOption=reportOptions.reporting.args.dateformatselect
+eq(dateOption.get(),1,"ISO date display default")
+local isoExport=SC.ExportText()
+assert(isoExport:find("\tDay\t50\t0\t2026-12-28\t",1,true),"export uses full ISO day")
+assert(isoExport:find("\tMonth\t0\t0\t2026-12-01\t",1,true),"export uses full ISO month start")
+assert(isoExport:find("\tYear\t0\t0\t2026-01-01\t",1,true),"export uses full ISO year start")
+dateOption.set(nil,2)
+eq(Accountant_Options.dateDisplayFormat,2,"account-wide UK date format preference")
+SC.ShowValues()
+eq(AccountantFrameExtraValue:GetText(),"27/12/2026","UK week start display")
+SC.Tab_OnClick(AccountantFrameTab6)
+eq(AccountantFrameExtraValue:GetText(),"28/12/2026","UK tracking-since display")
+SC.Tab_OnClick(AccountantFrameTab5)
+eq(AccountantFrameRow1Out:GetText(),"25/12/2026","UK last-seen date in All Chars")
+dateOption.set(nil,3)
+SC.ShowValues()
+eq(AccountantFrameRow1Out:GetText(),"12/25/2026","US last-seen date in All Chars")
+SC.Tab_OnClick(AccountantFrameTab7)
+eq(AccountantFrameExtraValue:GetText(),"12/28/2026","US tracking-since display")
+eq(SC.ExportText(),isoExport,"display format does not change exported dates or totals")
+eq(player.options.date,"2026-12-28","display changes do not mutate stored day")
+eq(player.options.dateweek,"2026-12-27","display changes do not mutate stored week")
+eq(player.data.LOOT.Week.In,60,"display changes do not reset weekly data")
+eq(SC.FormatDate("2024-02-29"),"02/29/2024","leap day displayed")
+eq(SC.FormatDate("2023-02-29"),"","invalid date not fabricated")
+dateOption.set(nil,1)
 SC.Tab_OnClick(AccountantFrameTab4)
 eq(SC.current_tab,4,"total keeps legacy ID")
 eq(AccountantFrameTab6.borderColor[1],0.36,"old tab deselected")
@@ -754,8 +787,10 @@ stale.data.LOOT.Week={In=400,Out=800}
 Accountant_SaveData["LegacyRealm-Current"]=legacy
 Accountant_SaveData["LegacyRealm-Stale"]=stale
 SC.RollPeriods(true)
-eq(legacy.options.date,"12/28/26","legacy day marker normalized")
-eq(legacy.options.dateweek,"12/23/26","legacy Wednesday week marker normalized")
+eq(legacy.options.date,"2026-12-28","legacy day marker normalized")
+eq(legacy.options.dateweek,"2026-12-23","legacy Wednesday week marker normalized")
+eq(legacy.options.lastseen,"","ambiguous last-seen date is not fabricated")
+eq(legacy.options.legacyLastSeen,"Mon Dec ","ambiguous last-seen marker preserved separately")
 eq(legacy.data.LOOT.Day.In,50,"matching legacy day retained")
 eq(legacy.data.LOOT.Week.In,900,"matching legacy weekly income retained")
 eq(legacy.data.LOOT.Week.Out,300,"matching legacy weekly spending retained")

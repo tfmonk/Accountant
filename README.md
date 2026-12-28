@@ -25,7 +25,9 @@ Accountant tracks income and expenses by session, day, week, calendar month, cal
 
 ---
 
-When migrating from an older version, existing daily/weekly totals are retained if the stored date marker matches the current period. Some legacy clients stored ambiguous eight-character dates (such as "Wed Dec "), which cannot distinguish dates within a month or year. Matching these legacy markers is best-effort; nonzero legacy day/week totals are also copied to each character's `legacyPeriodBackup` in SavedVariables before rollover. The archive is not included in displayed totals, and is not reapplied automatically.
+Select **Date format** under Data & Reporting to display dates as YYYY-MM-DD (ISO, default), DD/MM/YYYY or MM/DD/YYYY. This account-wide setting changes only the visible dates, including period labels and character last-seen dates. Saved dates and TSV export dates remain ISO 8601 (YYYY-MM-DD; YYYY-MM and YYYY for stored month/year period identifiers). Changing the display format does not reset any totals.
+
+When migrating from an older version, existing daily/weekly totals are retained if the stored date marker matches the current period. Valid older MM/DD/YY dates are converted to YYYY-MM-DD. Some legacy clients stored ambiguous eight-character dates (such as "Wed Dec "), which cannot distinguish dates within a month or year. Matching these legacy markers is best-effort; nonzero legacy day/week totals are also copied to each character's `legacyPeriodBackup` in SavedVariables before rollover. The archive is not included in displayed totals, and is not reapplied automatically. Incomplete old last-seen markers are preserved separately; the export leaves an unknown exact date blank rather than guessing.
 
 
 ## Quick Start
@@ -38,7 +40,7 @@ Click the cog next to the close button to open Accountant settings directly. Set
 - **General**: toggle between coin icons and the traditional g/s/c letters (default), lock the window position, manage login messages and view version information.
 - **Minimap & Data Broker**: minimap visibility, broker balance and profit/loss, reporting period, gold-only display and tooltip.
 - **Characters**: realm scope, name format, character removal and merging. Remove and merge require confirmation. All three character selectors start blank each time the page is opened and are cleared when either action is requested, including cancelled confirmations. Merge adds the saved totals to the destination but does not remove the source record.
-- **Data & Reporting**: start of week (changing it resets weekly totals), export and clear all data.
+- **Data & Reporting**: start of week (changing it resets weekly totals), date display format, export and clear all data.
 
 Use `/acc export` or **Export saved totals** under Data & Reporting to open a copyable tab-separated export of saved balances and income/expense totals by character, category and period. Amounts are raw copper. The export does not contain individual dated transactions; Accountant stores aggregates, not a transaction history. 
 

@@ -658,8 +658,20 @@ local acc_options_reporting = {
 					order = 2, type = "description",
 					name = L["Change the day of the week that accountant uses. This resets the start of week totals."],
 				},
+				dateformatselect = {
+					name = L["Date format"],
+					desc = L["Choose how dates are displayed. Saved dates and exports use ISO format and are not affected."],
+					order = 3, type = "select", width = "full",
+					get = function() return SC.GetDateDisplayFormat() end,
+					set = function(_, value) SC.SetDateDisplayFormat(value) end,
+					values = {"YYYY-MM-DD (ISO)", "DD/MM/YYYY", "MM/DD/YYYY"},
+				},
+				dateformatnote = {
+					order = 4, type = "description",
+					name = L["Choose how dates are displayed. Saved dates and exports use ISO format and are not affected."],
+				},
 				confexport = {
-					name = L["Export saved totals"], order = 3, type = "execute", width = "full",
+					name = L["Export saved totals"], order = 5, type = "execute", width = "full",
 					func = function() SC.ShowExport() end,
 				},
 			},
@@ -1268,14 +1280,56 @@ function SC.LoadSavedData() -- Load the account data of the character that is be
 	end
 end
 
+-- ISO 8601 is the durable representation; previous numeric markers were
+-- MM/DD/YY (WoW was launched in 2004). Never infer a date from an ambiguous
+-- textual legacy marker or from the user's display preference.
+local function NormalizeDate(marker)
+	if type(marker) ~= "string" then return nil end
+	local year, month, day = marker:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)$")
+	if not year then
+		month, day, year = marker:match("^(%d%d)/(%d%d)/(%d%d)$")
+		if not year then return nil end
+		year = 2000 + tonumber(year)
+	end
+	year, month, day = tonumber(year), tonumber(month), tonumber(day)
+	if month < 1 or month > 12 or day < 1 or year < 1 then return nil end
+	local leap = year % 4 == 0 and (year % 100 ~= 0 or year % 400 == 0)
+	local days = ({31, leap and 29 or 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31})[month]
+	if day > days then return nil end
+	return string.format("%04d-%02d-%02d", year, month, day)
+end
+
+function SC.GetDateDisplayFormat()
+	local value = type(Accountant_Options) == "table" and Accountant_Options.dateDisplayFormat
+	if value == 2 or value == 3 then return value end
+	return 1
+end
+
+function SC.SetDateDisplayFormat(value)
+	if value ~= 1 and value ~= 2 and value ~= 3 then return end
+	if type(Accountant_Options) ~= "table" then Accountant_Options = {} end
+	Accountant_Options.dateDisplayFormat = value
+	if SC.data and AccountantFrame:IsVisible() then SC.ShowValues() end
+end
+
+function SC.FormatDate(marker)
+	local iso = NormalizeDate(marker)
+	if not iso then return "" end
+	local year, month, day = iso:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)$")
+	local formatIndex = SC.GetDateDisplayFormat()
+	if formatIndex == 2 then return day.."/"..month.."/"..year end
+	if formatIndex == 3 then return month.."/"..day.."/"..year end
+	return iso
+end
+
 -- Legacy versions truncated date() and date(nil, weekStart) to eight characters.
 -- On clients returning a textual date this stored "Wed Dec ", with no date/year.
 local function IsLegacyPeriodMarker(marker)
-	return type(marker) == "string" and not marker:match("^%d%d/%d%d/%d%d$")
+	return type(marker) == "string" and marker ~= "" and not NormalizeDate(marker)
 end
 
 local function PeriodMatches(marker, current, stamp)
-	if marker == nil or marker == current then return true end
+	if marker == nil or NormalizeDate(marker) == current then return true end
 	if not IsLegacyPeriodMarker(marker) then return false end
 	-- Match the old client's available precision exactly. This is necessarily
 	-- best-effort: a truncated marker cannot distinguish weeks in the same month.
@@ -1316,13 +1370,18 @@ function SC.RollPeriods(force, resetSession)
 	local todayKey = date("%Y-%m-%d", now)
 	if not force and lastPeriodDay == todayKey then return end
 	lastPeriodDay = todayKey
-	local today = date("%m/%d/%y", now)
 	local month, year = date("%Y-%m", now), date("%Y", now)
 	local weekStarts = {}
 	for player, record in pairs(Accountant_SaveData) do
 		if IsCharacter(record) then
 			local options = record.options
-			if options.lastseen == nil then options.lastseen = options.date or "" end
+			local previousLastSeen = options.lastseen
+			if previousLastSeen == nil then previousLastSeen = options.date end
+			options.lastseen = NormalizeDate(previousLastSeen) or ""
+			-- Keep the original incomplete marker without inventing a date.
+			if options.lastseen == "" and IsLegacyPeriodMarker(previousLastSeen) then
+				options.legacyLastSeen = options.legacyLastSeen or previousLastSeen
+			end
 			local weekstart = tonumber(options.weekstart) or 1
 			if weekstart < 1 or weekstart > 7 or weekstart % 1 ~= 0 then weekstart = 1 end
 			options.weekstart = weekstart
@@ -1332,7 +1391,7 @@ function SC.RollPeriods(force, resetSession)
 			end
 			local week = weekStarts[weekstart]
 			ArchiveLegacyPeriods(record, todayKey)
-			local resetDay = not PeriodMatches(options.date, today, now)
+			local resetDay = not PeriodMatches(options.date, todayKey, now)
 			local resetWeek = not PeriodMatches(options.dateweek, week.marker, week.stamp)
 			local resetMonth = options.monthdate ~= month
 			local resetYear = options.yeardate ~= year
@@ -1357,8 +1416,8 @@ function SC.RollPeriods(force, resetSession)
 					end
 				end
 			end
-			options.date, options.dateweek, options.monthdate, options.yeardate = today, week.marker, month, year
-			options.periodtrackingstart = options.periodtrackingstart or todayKey
+			options.date, options.dateweek, options.monthdate, options.yeardate = todayKey, week.marker, month, year
+			options.periodtrackingstart = NormalizeDate(options.periodtrackingstart) or todayKey
 		end
 	end
 end
@@ -1379,35 +1438,6 @@ end
 
 function SC.WeeklyReset()
 	SC.RollPeriods()
-end
-
- function SC.parseDateStrings(s, typ)
-	local mm, dd, yy;
-	local sdate = s;
-
-	if (typ == 1) then -- mm/dd/yy, currently used in dateweek (WeekStart)
-		mm = strsub(sdate, 1, 2);
-		dd = strsub(sdate, 4, 5);
-	else
-		dd = strsub(sdate, 1, 2);
-		mm = strsub(sdate, 4, 5);
-	end
-	yy = strsub(sdate, 7, 8);
-
---[[ /////////////////////////
-	[1] = "mm/dd/yy";
-	[2] = "dd/mm/yy";
-	[3] = "yy/mm/dd";
-]]
-	if (Accountant_SaveData[Accountant.player]["options"]["dateformat"] == 1) then
-		sdate = mm.."/"..dd.."/"..yy;
-	elseif (Accountant_SaveData[Accountant.player]["options"]["dateformat"] == 2) then
-		sdate = dd.."/"..mm.."/"..yy;
-	else
-		sdate = yy.."/"..mm.."/"..dd;
-	end
-
-	return sdate;
 end
 
 function SC.CacheSetCopper(cash)
@@ -1668,7 +1698,8 @@ function SC.ExportText()
 	for _, player in ipairs(players) do
 		local record = Accountant_SaveData[player]
 		local starts = {Day = record.options.date, Week = record.options.dateweek,
-			Month = record.options.monthdate, Year = record.options.yeardate}
+			Month = record.options.monthdate and record.options.monthdate.."-01",
+			Year = record.options.yeardate and record.options.yeardate.."-01-01"}
 		table.insert(lines, table.concat({SC.CharacterLabel(player), "BALANCE", "Snapshot", "", "", "", "",
 			tostring(record.options.totalcash or ""), tostring(record.options.cachebox or 0), record.options.lastseen or ""}, "\t"))
 		for _, category in ipairs(categories) do
@@ -1763,7 +1794,7 @@ function SC.Slash(msg)
 			SC.Print("show_setup Mode Off");
 		end
 	elseif args[1] == 'week' then
-		SC.Print(SC.WeekStart());
+		SC.Print(SC.FormatDate(SC.WeekStart()));
 	elseif args[1] == 'toons' then
 		SC.ToonShow()
 	else
@@ -2131,7 +2162,7 @@ function SC.WeekStart(weekstart, stamp)
 	today.day = today.day - ((today.wday - weekstart) % 7)
 	today.hour, today.min, today.sec, today.isdst = 12, 0, 0, nil
 	local weekStamp = time(today)
-	return date("%m/%d/%y", weekStamp), weekStamp
+	return date("%Y-%m-%d", weekStamp), weekStamp
 end
 
 function SC.GetDetailForToons(mode, for_display, allCharacters)
@@ -2194,7 +2225,9 @@ function SC.GetCashForAllToons(for_display)
 			getglobal("AccountantFrameRow"..row.."Title"):SetText(player and SC.CharacterLabel(player) or "")
 			local balance = record and CharacterCash(record)
 			getglobal("AccountantFrameRow"..row.."In"):SetText(record and (balance and SC.NiceCash(balance, true, false) or L["Unknown"]) or "")
-			getglobal("AccountantFrameRow"..row.."Out"):SetText(record and record.options.lastseen or "")
+			local lastSeen = record and SC.FormatDate(record.options.lastseen) or ""
+			if record and lastSeen == "" then lastSeen = record.options.legacyLastSeen or "" end
+			getglobal("AccountantFrameRow"..row.."Out"):SetText(lastSeen)
 		end
 		AccountantFrameCharacterPrevious:SetEnabled(SC.characterPage > 1)
 		AccountantFrameCharacterNext:SetEnabled(SC.characterPage < pages)
@@ -2272,13 +2305,12 @@ function SC.ShowValues() -- Set the Accountant values based on the user selectio
 
 	if SC.current_tab == 3 then
 		AccountantFrameExtra:SetText(L["Week Start"]..":");
-		AccountantFrameExtraValue:SetText(Accountant_SaveData[Accountant.player]["options"]["dateweek"]);
-		--AccountantFrameExtraValue:SetText(SC.parseDateStrings(Accountant_SaveData[Accountant.player]["options"]["dateweek"]), 1);
+		AccountantFrameExtraValue:SetText(SC.FormatDate(Accountant_SaveData[SC.player].options.dateweek));
 	elseif SC.TabMode() == "Month" or SC.TabMode() == "Year" then
 		local start = Accountant_SaveData[SC.player].options.periodtrackingstart
 		local periodStart = SC.TabMode() == "Month" and date("%Y-%m-01") or date("%Y-01-01")
 		AccountantFrameExtra:SetText(start > periodStart and L["Tracking since"] or L["Period start"])
-		AccountantFrameExtraValue:SetText(start > periodStart and start or periodStart)
+		AccountantFrameExtraValue:SetText(SC.FormatDate(start > periodStart and start or periodStart))
 	else
 		AccountantFrameExtra:SetText("");
 		AccountantFrameExtraValue:SetText("");

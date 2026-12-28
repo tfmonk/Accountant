@@ -140,3 +140,5 @@ L["Reporting"] = true
 L["Clear all data"] = true
 L["Search name or realm"] = true
 L["No matching characters"] = true
+L["Date format"] = true
+L["Choose how dates are displayed. Saved dates and exports use ISO format and are not affected."] = true
