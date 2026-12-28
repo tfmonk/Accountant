@@ -117,3 +117,5 @@ L["Export saved totals"] = true
 L["Copy the tab-separated totals (Ctrl+A, Ctrl+C). Individual transactions are not stored."] = true
 L["Tracking since"] = true
 L["Period start"] = true
+L["Show realm before character name"] = true
+L["Display Realm-Name instead of Name-Realm. Characters are still sorted by realm, then name."] = true

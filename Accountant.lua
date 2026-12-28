@@ -107,10 +107,15 @@ function SC.CharacterVisible(player, record, selectedOnly)
 	return not selectedOnly or SC.show_toons == SC.AllDropdown or SC.show_toons == player
 end
 
--- Use readable Name-Realm labels without changing the legacy Realm-Name
--- keys used by SavedVariables, options and character selection.
+-- The account-wide display preference is independent of the legacy
+-- Realm-Name keys used by SavedVariables, options and character selection.
+function SC.IsRealmFirst()
+	return type(Accountant_Options) == "table" and Accountant_Options.realmFirst == true
+end
+
 function SC.CharacterLabel(player)
 	if type(player) ~= "string" then return "" end
+	if SC.IsRealmFirst() then return player end
 	local realm, name = player:match("^([^-]+)%-(.+)$")
 	return name and (name.."-"..realm) or player
 end
@@ -386,6 +391,13 @@ local acc_main_options = {
 			set = function(_, value)
 				SC.SetAllRealms(value)
 			end,
+		},
+		confrealmfirst = {
+			name = L["Show realm before character name"],
+			desc = L["Display Realm-Name instead of Name-Realm. Characters are still sorted by realm, then name."],
+			order = 3.45, type = "toggle", width = "full",
+			get = function() return SC.IsRealmFirst() end,
+			set = function(_, value) SC.SetRealmFirst(value) end,
 		},
 		conflockwindow = {
 			name = L["Lock window position"],
@@ -1527,6 +1539,16 @@ function SC.CharDropDown_OnClick(self)
 	SC.show_toons = self.value
 	UIDropDownMenu_SetSelectedValue(Accountant_CharDropDown, self.value)
 	SC.OnShow()
+end
+
+function SC.SetRealmFirst(value)
+	if type(Accountant_Options) ~= "table" then Accountant_Options = {} end
+	Accountant_Options.realmFirst = not not value
+	-- Rebuild labels, but leave the character selection, order and page intact.
+	if SC.data then
+		SC.CharDropDown_Setup()
+		if AccountantFrame:IsVisible() then SC.ShowValues() end
+	end
 end
 
 function SC.SetAllRealms(value)

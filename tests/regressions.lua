@@ -146,6 +146,33 @@ eq(SC.CharacterLabel("ConnectedRealm-Hero"),"Hero-ConnectedRealm","same name rem
 SC.CharDropDown_OnShow()
 eq(dropdownEntries[2].text,"Hero-ConnectedRealm","dropdown labels use name-realm")
 eq(dropdownEntries[2].value,"ConnectedRealm-Hero","dropdown preserves legacy selection key")
+-- The label preference is account-wide, changes immediately, and never
+-- changes the backing keys or realm-then-name sort order.
+Accountant_Options = {legacyPreference="keep"}
+local realmFirst = options["Accountant Main"].args.confrealmfirst
+eq(realmFirst.get(),false,"name-realm is the default")
+local savedSelection=SC.show_toons
+realmFirst.set(nil,true)
+eq(realmFirst.get(),true,"realm-first toggle enabled")
+eq(Accountant_Options.realmFirst,true,"saved account-wide preference")
+eq(Accountant_Options.legacyPreference,"keep","other account options preserved")
+eq(SC.CharacterLabel("Silvermoon-Hero"),"Silvermoon-Hero","realm-first label")
+eq(dropdownEntries[2].text,"ConnectedRealm-Hero","realm-first dropdown label")
+eq(dropdownEntries[2].value,"ConnectedRealm-Hero","selection value unchanged")
+eq(SC.show_toons,savedSelection,"selected character unchanged")
+SC.current_tab=5
+AccountantFrame:Show()
+SC.ShowValues()
+eq(AccountantFrameRow1Title.text,"ConnectedRealm-Hero","realm-first list label")
+eq(AccountantFrameRow1.characterKey,"ConnectedRealm-Hero","ordered row key unchanged")
+assert(SC.ExportText():find("Silvermoon%-Hero\tLOOT"),"export uses chosen label")
+realmFirst.set(nil,false)
+eq(AccountantFrameRow1Title.text,"Hero-ConnectedRealm","visible list updates when toggled back")
+eq(AccountantFrameRow1.characterKey,"ConnectedRealm-Hero","sort order not affected by toggle")
+eq(SC.CharacterLabel("Silvermoon-Hero"),"Hero-Silvermoon","toggle returns to default")
+AccountantFrame:Hide()
+SC.current_tab=1
+
 eq(AccountantFrameTab6.Label.text,"Month","month label")
 eq(AccountantFrameTab7.Label.text,"Year","year label")
 SC.Tab_OnClick(AccountantFrameTab6)
