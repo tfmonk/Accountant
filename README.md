@@ -21,7 +21,7 @@ Month and year totals begin when you upgrade to a version that supports them. Ex
 ## Quick Start
 To open the Accountant window, type `/acc` into your chat and hit enter, use the minimap icon, or assign the **Toggle Accountant** keybind.
 
-The **All Chars** tab includes connected realms. Enable **All Realms** in the window or in the addon options to see all saved characters across realms. Use the previous/next buttons to browse large character lists or click a character row to select its detailed ledger. The total includes every character in the selected realm/faction scope, regardless of the current page. The Warband bank is displayed separately and included once in the main window's combined total.
+The **All Chars** tab includes connected realms. Enable **All Realms** in the window or in the addon options to see all saved characters across realms. Characters are shown as Name-Realm, sorted by realm and then by character name. Use the previous/next buttons to browse large character lists or click a character row to select its detailed ledger. The total includes every character in the selected realm/faction scope, regardless of the current page. The Warband bank is displayed separately and included once in the main window's combined total.
 
 In the addon options, you can show or hide the broker balance and profit/loss independently, choose the profit/loss period under Minimap Options, display only gold on the broker, use coin icons, and lock the window position.
 

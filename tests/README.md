@@ -1,14 +1,14 @@
 # Testing the issue-review branch
 
-Run `lua tests/regressions.lua` from the repository root (or `texlua tests/regressions.lua`). The regression suite runs the actual addon Lua with simulated WoW APIs, frames, libraries, timers and SavedVariables. It tests arithmetic, migration and event sequences rather than being a substitute for the game.
+Run `lua tests/regressions.lua` from the repository root (or `texlua tests/regressions.lua`). Run `python tests/layout.py` as well to check static XML tab ordering, bounds and header anchors. The regression suite runs the actual addon Lua with simulated WoW APIs, frames, libraries, timers and SavedVariables. It tests arithmetic, migration and event sequences rather than being a substitute for the game.
 
 ## In-game release checklist (Retail, interface 120007)
 
 Back up `WTF/Account/.../SavedVariables/Accountant.lua` before upgrading an existing install. Do not release this branch until the following are tested in the game:
 
 - Login with existing SavedVariables and on a clean install. Confirm current lifetime totals are unchanged, the first month/year are clearly labeled as partial, and current-day/week totals retain their valid data. Check the Spanish locale as well.
-- Open and close via minimap, `/acc`, the close button, Escape and the keybind. Move, close, reopen, reload and lock the window. Check that tab and character labels are readable, including in non-English locales.
-- Change the realm and faction filters, choose characters of the same name on different realms, and use the All Chars page buttons and row selection with more than 60 saved characters. Compare displayed totals to SavedVariables, including the Warband bank and cache boxes.
+- Open and close via minimap, `/acc`, the close button, Escape and the keybind. Move, close, reopen, reload and lock the window. Check that the title and selector do not overlap; all seven tabs fit, in Session, Day, Week, Month, Year, Total, All Chars order; the faction and realm filters align; and labels are readable, including in non-English locales.
+- Change the realm and faction filters, choose characters of the same name on different realms (shown as Name-Realm, ordered by realm then name), and use the All Chars page buttons and row selection with more than 60 saved characters. Compare displayed totals to SavedVariables, including the Warband bank and cache boxes.
 - Trade gold in both directions, accepting first and second; cancel a similar trade and collect unrelated gold. Make several rapid income and expense transactions and verify both amounts and categories. Measure addon CPU usage with the window hidden and open.
 - Repair all using personal funds and a guild-funded repair (including unavailable guild funds); repair individual items with a normal merchant, mount vendor, Jeeves and an auto-hammer. Verify the exact personal debit appears once, including when the repair window is closed immediately. No personal spending should be logged if the guild covers the entire bill.
 - Deposit/withdraw from the Warband bank and purchase a bank tab. Try rapid transfers, close the bank immediately, and verify account-money changes outside the bank do not create phantom expenses.

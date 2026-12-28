@@ -85,15 +85,22 @@ for i=1,15 do
     _G["AccountantFrameRow"..i]=frame()
     for _, field in ipairs({"Title","In","Out"}) do _G["AccountantFrameRow"..i..field]=frame() end
 end
-for i=1,7 do _G["AccountantFrameTab"..i]=frame() end
+function methods:SetBackdropColor(...) self.backdropColor={...} end
+function methods:SetBackdropBorderColor(...) self.borderColor={...} end
+function methods:SetTextColor(...) self.textColor={...} end
+function methods:GetID() return self.id end
+for i=1,7 do
+    local tab=frame()
+    tab.id=i
+    tab.Label=frame()
+    _G["AccountantFrameTab"..i]=tab
+end
 Accountant_CharDropDown=frame()
-function UIDropDownMenu_Initialize(_, callback) callback() end
-function UIDropDownMenu_AddButton() end
+local dropdownEntries={}
+function UIDropDownMenu_Initialize(_, callback) dropdownEntries={}; callback() end
+function UIDropDownMenu_AddButton(entry) table.insert(dropdownEntries, entry) end
 function UIDropDownMenu_SetSelectedValue(widget, value) widget.value=value end
-function UIDropDownMenu_SetWidth() end
-function PanelTemplates_SetNumTabs(_, n) eq(n,7,"number of tabs") end
-function PanelTemplates_SetTab() end
-function PanelTemplates_UpdateTabs() end
+function UIDropDownMenu_SetWidth(widget, width) widget.width=width end
 function PlaySound() end
 DEFAULT_CHAT_FRAME={AddMessage=function() end}
 StaticPopupDialogs={}
@@ -134,6 +141,19 @@ eq(player.data.LOOT.Year.In,0,"no false yearly backfill")
 eq(Accountant_SaveData["ConnectedRealm-Hero"].data.LOOT.Day.In,0,"stale alt's day reset")
 eq(Accountant_SaveData["ConnectedRealm-Hero"].options.lastseen,"12/25/26","alt last seen preserved")
 eq(SC.GetCashForAllToons(false),105000,"connected character included; overlapping realm names excluded")
+eq(SC.CharacterLabel("Silvermoon-Hero"),"Hero-Silvermoon","name-realm display")
+eq(SC.CharacterLabel("ConnectedRealm-Hero"),"Hero-ConnectedRealm","same name remains distinguished by realm")
+SC.CharDropDown_OnShow()
+eq(dropdownEntries[2].text,"Hero-ConnectedRealm","dropdown labels use name-realm")
+eq(dropdownEntries[2].value,"ConnectedRealm-Hero","dropdown preserves legacy selection key")
+eq(AccountantFrameTab6.Label.text,"Month","month label")
+eq(AccountantFrameTab7.Label.text,"Year","year label")
+SC.Tab_OnClick(AccountantFrameTab6)
+eq(SC.current_tab,6,"click month retains persisted ID")
+eq(AccountantFrameTab6.borderColor[1],1,"selected tab gets gold border")
+SC.Tab_OnClick(AccountantFrameTab4)
+eq(SC.current_tab,4,"total keeps legacy ID")
+eq(AccountantFrameTab6.borderColor[1],0.36,"old tab deselected")
 SC.SetAllRealms(true)
 eq(SC.GetCashForAllToons(false),110000,"all realms totals")
 SC.CharDropDown_OnClick({value="ConnectedRealm-Hero"})
@@ -148,6 +168,9 @@ SC.current_tab=5
 SC.ShowValues()
 eq(SC.GetCashForAllToons(false),170000,"65 extra characters do not zero the totals")
 eq(AccountantFrameCharacterPage.text,"1 / 5","first page")
+eq(AccountantFrameRow1Title.text,"Hero-ConnectedRealm","sort by realm first")
+eq(AccountantFrameRow2Title.text,"Alt01-Silvermoon","then by character name")
+eq(AccountantFrameRow3Title.text,"Alt02-Silvermoon","stable alphabetic name order")
 SC.ChangeCharacterPage(4)
 eq(AccountantFrameCharacterPage.text,"5 / 5","last page")
 eq(AccountantFrameCharacterNext.enabled,false,"last page next button disabled")
@@ -297,7 +320,7 @@ eq(gold,1,"gold split")
 eq(silver,23,"silver split")
 eq(copper,45,"copper split")
 local export = SC.ExportText()
-assert(export:find("Silvermoon%-Hero\tLOOT\tMonth\t950\t0"),"export includes actual period data")
+assert(export:find("Hero%-Silvermoon\tLOOT\tMonth\t950\t0"),"export includes actual period data")
 assert(export:find("Character\tCategory\tPeriod",1,true),"export includes header")
 SC.ShowExport()
 eq(SC.exportEdit.text,export,"export box contains TSV")

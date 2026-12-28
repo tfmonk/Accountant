@@ -107,9 +107,27 @@ function SC.CharacterVisible(player, record, selectedOnly)
 	return not selectedOnly or SC.show_toons == SC.AllDropdown or SC.show_toons == player
 end
 
-local function CharacterLabel(player)
-	if SC.ShowAllRealms or not MatchRealm(player, SC.Realm) then return player end
-	return player:match("^[^-]+%-(.+)$") or player
+-- Use readable Name-Realm labels without changing the legacy Realm-Name
+-- keys used by SavedVariables, options and character selection.
+function SC.CharacterLabel(player)
+	if type(player) ~= "string" then return "" end
+	local realm, name = player:match("^([^-]+)%-(.+)$")
+	return name and (name.."-"..realm) or player
+end
+
+local function CompareCharacters(a, b)
+	local aRealm, bRealm = RealmKey(CharacterRealm(a)), RealmKey(CharacterRealm(b))
+	if aRealm ~= bRealm then return aRealm < bRealm end
+	local aName = (a:match("^[^-]+%-(.+)$") or a):lower()
+	local bName = (b:match("^[^-]+%-(.+)$") or b):lower()
+	if aName ~= bName then return aName < bName end
+	return a < b
+end
+
+function SC.CharacterOptionLabels()
+	local labels = {}
+	for i, player in ipairs(SC.AllToons) do labels[i] = SC.CharacterLabel(player) end
+	return labels
 end
 
 -- Existing character tab ID 5 is retained for saved settings.
@@ -194,7 +212,7 @@ function SC.UtilToonDropDownList (realm)
 --DEFAULT_CHAT_FRAME:AddMessage("Acc ToonDropDownList- "..(strtmp or "?").." .. " ..(player or "?"))
 		end
 	end
-	table.sort(toon_table)
+	if realm then table.sort(toon_table, CompareCharacters) else table.sort(toon_table) end
 
 	SC.AllToons = toon_table
 	return toon_table
@@ -595,7 +613,7 @@ name = ACCLOC_REMOVE_OPT,
 			desc = L["Remove Accountant data for the selected character"],
 			get = function() return remove_toon; end,
 			set = function(_,v) remove_toon = v; end,
-			values = function() return SC.AllToons end,
+			values = function() return SC.CharacterOptionLabels() end,
 		},
 		deltoon = {
 			order = 12, type = "execute",
@@ -631,7 +649,7 @@ name = ACCLOC_REMOVE_OPT,
 			desc = ACCLOC_TOON_IGNORE_DESC,
 			get = function() return ignore_toon end,
 			set = function(_,v) ignore_toon = v; end,
-			values = function() return SC.AllToons; end,
+			values = function() return SC.CharacterOptionLabels(); end,
 		},
 		ignoretoon = {
 			order = 12, type = "execute",
@@ -689,7 +707,7 @@ name = L["Merge Toon"],
 				end
 --DEFAULT_CHAT_FRAME:AddMessage(ACCLOC_TOON_MERGE.." from "..(value or "?").." "..(merge_toon_from_name or "?"));
 			end,
-			values = function() return SC.AllToons; end,
+			values = function() return SC.CharacterOptionLabels(); end,
 		},
 		mergetoontolist = {
 			order = 22, type = "select", width = "full",
@@ -706,7 +724,7 @@ name = L["Merge Toon"],
 				end
 --DEFAULT_CHAT_FRAME:AddMessage(ACCLOC_TOON_MERGE.." to "..(value or "?").." "..(merge_toon_to_name or "?"));
 			end,
-			values = function() return SC.AllToons; end,
+			values = function() return SC.CharacterOptionLabels(); end,
 		},
 		mergetoon = {
 			order = 23, type = "execute",
@@ -916,8 +934,7 @@ function SC.LDB_OnTooltipShow(tooltip)
 	if SC.show_toons == L["All Chars"] then
 		strtmp = L["All Chars"]
 	else
-		local str_pos = strfind(SC.show_toons, SC.DIVIDER)
-		strtmp = strsub(SC.show_toons, str_pos+1) -- remove the realm and dash
+		strtmp = SC.CharacterLabel(SC.show_toons)
 	end
 	tt_str =
 		GREEN_FONT_COLOR_CODE
@@ -1070,9 +1087,9 @@ function SC.SetLabels()
 	AccountantFrameHordeToggleButton:SetChecked(Accountant_SaveData[Accountant.player]["options"].showHorde);
 	AccountantFrameAllRealmsToggleButtonText:SetText(L["All Realms"])
 	AccountantFrameAllRealmsToggleButton:SetChecked(SC.ShowAllRealms)
-	local titleWidth = SC.current_tab == 5 and 165 or 100
-	local amountWidth = SC.current_tab == 5 and 125 or 150
-	local dateWidth = SC.current_tab == 5 and 110 or 150
+	local titleWidth = SC.current_tab == 5 and 205 or 140
+	local amountWidth = SC.current_tab == 5 and 163 or 174
+	local dateWidth = SC.current_tab == 5 and 120 or 174
 	AccountantFrameSource:SetWidth(titleWidth)
 	AccountantFrameIn:SetWidth(amountWidth)
 	AccountantFrameOut:SetWidth(dateWidth)
@@ -1141,6 +1158,42 @@ function SC.SetLabels()
 	end
 end
 
+-- The old IDs (1=Session, 4=Total, 5=All Chars) are deliberately
+-- preserved. XML controls the visible order: Session Day Week Month Year Total All Chars.
+function SC.SetupTabs()
+	local labels = {"Session", "Day", "Week", "Total", "All Chars", "Month", "Year"}
+	local backdrop = {
+		bgFile = "Interface\\Buttons\\WHITE8X8",
+		edgeFile = "Interface\\Buttons\\WHITE8X8",
+		edgeSize = 1,
+		insets = {left = 1, right = 1, top = 1, bottom = 1},
+	}
+	for id, label in ipairs(labels) do
+		local tab = getglobal("AccountantFrameTab"..id)
+		tab.Label:SetText(L[label])
+		tab:SetBackdrop(backdrop)
+	end
+	SC.visualTab = nil
+	SC.RefreshTabSelection()
+end
+
+function SC.RefreshTabSelection()
+	if SC.visualTab == SC.current_tab then return end
+	SC.visualTab = SC.current_tab
+	for id = 1, 7 do
+		local tab = getglobal("AccountantFrameTab"..id)
+		if id == SC.current_tab then
+			tab:SetBackdropColor(0.23, 0.16, 0.04, 1)
+			tab:SetBackdropBorderColor(1, 0.78, 0.12, 1)
+			tab.Label:SetTextColor(1, 1, 1)
+		else
+			tab:SetBackdropColor(0.08, 0.08, 0.08, 1)
+			tab:SetBackdropBorderColor(0.36, 0.33, 0.26, 1)
+			tab.Label:SetTextColor(1, 0.82, 0)
+		end
+	end
+end
+
 function SC.OnLoad()
 --
 -- Do all the setup needed on load of Accountant
@@ -1196,17 +1249,7 @@ function SC.OnLoad()
 		interruptCinematic = 1
 	};
 
-	-- Set the tabs at the bottom of the Accountant window
-	AccountantFrameTab1:SetText(L["Session"]);
-	AccountantFrameTab2:SetText(L["Day"]);
-	AccountantFrameTab3:SetText(L["Week"]);
-	AccountantFrameTab4:SetText(L["Total"]);
-	AccountantFrameTab5:SetText(L["All Chars"]);
-	AccountantFrameTab6:SetText(L["Month"]);
-	AccountantFrameTab7:SetText(L["Year"]);
-	PanelTemplates_SetNumTabs(AccountantFrame, 7);
-	PanelTemplates_SetTab(AccountantFrame, SC.current_tab);
-	PanelTemplates_UpdateTabs(AccountantFrame);
+	SC.SetupTabs()
 
 	AccountantFrameCacheBox:SetText("Cache Box"..":") --;ACCLOC_NET..":");
 	AccountantFrameCacheUpdate:SetText("Update")
@@ -1454,14 +1497,14 @@ function SC.ToonDropDownList()
 	for player, record in pairs(Accountant_SaveData) do
 		if SC.CharacterVisible(player, record, false) then table.insert(SC.Toons, player) end
 	end
-	table.sort(SC.Toons)
+	table.sort(SC.Toons, CompareCharacters)
 end
 
 function SC.CharDropDown_Init()
 	SC.ToonDropDownList()
 	UIDropDownMenu_AddButton({text = L["All Chars"], value = SC.AllDropdown, func = SC.CharDropDown_OnClick})
 	for _, player in ipairs(SC.Toons) do
-		UIDropDownMenu_AddButton({text = CharacterLabel(player), value = player, func = SC.CharDropDown_OnClick})
+		UIDropDownMenu_AddButton({text = SC.CharacterLabel(player), value = player, func = SC.CharDropDown_OnClick})
 	end
 end
 
@@ -1477,7 +1520,7 @@ end
 function SC.CharDropDown_OnShow()
 	if not SC.data then return end
 	SC.CharDropDown_Setup()
-	UIDropDownMenu_SetWidth(Accountant_CharDropDown, 175)
+	UIDropDownMenu_SetWidth(Accountant_CharDropDown, 240)
 end
 
 function SC.CharDropDown_OnClick(self)
@@ -1554,18 +1597,18 @@ function SC.ExportText()
 		if IsCharacter(record) then table.insert(players, player) end
 	end
 	for key in pairs(SC.data) do table.insert(categories, key) end
-	table.sort(players)
+	table.sort(players, CompareCharacters)
 	table.sort(categories)
 	for _, player in ipairs(players) do
 		local record = Accountant_SaveData[player]
 		local starts = {Day = record.options.date, Week = record.options.dateweek,
 			Month = record.options.monthdate, Year = record.options.yeardate}
-		table.insert(lines, table.concat({player, "BALANCE", "Snapshot", "", "", "", "",
+		table.insert(lines, table.concat({SC.CharacterLabel(player), "BALANCE", "Snapshot", "", "", "", "",
 			tostring(record.options.totalcash or ""), tostring(record.options.cachebox or 0), record.options.lastseen or ""}, "\t"))
 		for _, category in ipairs(categories) do
 			for _, mode in ipairs(SC.log_modes) do
 				local period = record.data[category][mode]
-				table.insert(lines, table.concat({player, category, mode, tostring(period.In),
+				table.insert(lines, table.concat({SC.CharacterLabel(player), category, mode, tostring(period.In),
 					tostring(period.Out), starts[mode] or "", (mode == "Month" or mode == "Year")
 						and record.options.periodtrackingstart or "", "", "", ""}, "\t"))
 			end
@@ -2044,7 +2087,7 @@ function SC.GetCashForAllToons(for_display)
 		end
 	end
 	if for_display then
-		table.sort(characters)
+		table.sort(characters, CompareCharacters)
 		local pages = math.max(1, math.ceil(#characters / SC.MaxRows))
 		SC.characterPage = math.max(1, math.min(SC.characterPage, pages))
 		for row = 1, SC.MaxRows do
@@ -2053,7 +2096,7 @@ function SC.GetCashForAllToons(for_display)
 			local rowFrame = getglobal("AccountantFrameRow"..row)
 			rowFrame.characterKey = player
 			rowFrame:EnableMouse(player ~= nil)
-			getglobal("AccountantFrameRow"..row.."Title"):SetText(player and CharacterLabel(player) or "")
+			getglobal("AccountantFrameRow"..row.."Title"):SetText(player and SC.CharacterLabel(player) or "")
 			local balance = record and CharacterCash(record)
 			getglobal("AccountantFrameRow"..row.."In"):SetText(record and (balance and SC.NiceCash(balance, true, false) or L["Unknown"]) or "")
 			getglobal("AccountantFrameRow"..row.."Out"):SetText(record and record.options.lastseen or "")
@@ -2122,9 +2165,11 @@ function SC.ShowValues() -- Set the Accountant values based on the user selectio
 
 	if (SC.show_toons == SC.AllDropdown) or (SC.current_tab == 5) then
 		SC.CacheSetCopper(0)
+		AccountantFrameCacheBox:Hide()
 		AccountantFrameCacheAmount:Hide()
 		AccountantFrameCacheUpdate:Hide()
 	else
+		AccountantFrameCacheBox:Show()
 		SC.CacheSetCopper((Accountant_SaveData[SC.show_toons]["options"].cachebox or 0))
 		AccountantFrameCacheAmount:Show()
 		AccountantFrameCacheUpdate:Show()
@@ -2148,7 +2193,7 @@ function SC.ShowValues() -- Set the Accountant values based on the user selectio
 	AccountantFrameTotalWarbandValue:SetText(SC.NiceCash(TotalWarband, true, false));
 	AccountantFrameMoneyTotalValue:SetText(cash);
 
-	PanelTemplates_SetTab(AccountantFrame, SC.current_tab);
+	SC.RefreshTabSelection();
 end
 
 function SC.OnShow()
@@ -2288,7 +2333,6 @@ function SC.Tab_OnClick(self)
 --
 -- Switch tabs on the Accountant window on user request (click)
 --
-	PanelTemplates_SetTab(AccountantFrame, self:GetID());
 	SC.current_tab = self:GetID();
 	SC.characterPage = 1
 	PlaySound("841");
