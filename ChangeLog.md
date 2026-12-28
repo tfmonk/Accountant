@@ -1,3 +1,56 @@
+## v 12.0.0
+
+### Reporting and gold display
+
+- Added calendar Month and Year reports alongside Session, Day, Week and Total, including category income, expenditure and net profit/loss. Month and Year appear between Week and Total. (#49, #53, #31)
+- Added period-start and tracking-since information so partial month/year totals are clearly identified. Month/year tracking begins on upgrade; historical totals cannot be reconstructed from existing aggregate data.
+- Added a **Use coin icons** option in General to switch gold, silver and copper between icons and the traditional g/s/c letters (the default). Added a separate **Gold only on broker** option that hides silver and copper on the broker without changing saved amounts. (#25)
+- Added independent broker options for total gold, profit/loss and the minimap tooltip, with a reporting period selector for all six periods. The selector follows the ledger tab order while retaining the existing saved setting IDs. Improved broker balance and category tooltip calculations. (#25, #31)
+- Added **Export saved totals** under Data & Reporting and the `/acc export` command. Copy tab-separated data for every saved character, category and period, including income/expenses in raw copper, period dates, last saved balances, cache amounts and last-seen dates. (#40)
+
+### Characters and window layout
+
+- Fixed connected-realm filtering, matching normalized realm names instead of partial name matches. Added the **All Realms** scope to include every saved realm across factions; realm/faction filters consistently apply to the character selector, ledger and totals. (#46, #37, #31)
+- Character names now display as Name-Realm by default, with an account-wide **Show realm before character name** setting to switch to Realm-Name. Characters are always sorted by realm then character name, and same-name characters on different realms remain distinct.
+- Added pagination to All Chars with previous/next arrows and a page counter above the reporting tabs. Totals include all matching characters, not just the visible page, and clicking a row opens that character's ledger. Removed the practical character-list row limit. (#4)
+- Replaced the main character selector with a modern scrollable dropdown that limits the height of long lists. Added a case-insensitive name/realm search box, including support for accented names and multiple search terms. Searching does not change the selected character or totals until a result is chosen.
+- Widened and reorganized the main window, amount columns, character rows and filters. Fixed overlapping title/selector, truncated labels and tabs extending outside the frame. Seven independent fixed-width tabs remain within the window with a clear selected state.
+- Added a window-position lock and saved/restored window placement. The window is clamped to the screen. Fixed the Toggle Accountant keybind, and unified opening/closing from the minimap, slash commands and window controls. (#31, #50)
+- Added a single settings cog beside the close button, with a tooltip and direct access to Accountant settings. Minimap and addon-compartment right-click open the same settings page.
+
+### Settings and character management
+
+- Consolidated settings into General, Minimap & Data Broker, Characters, and Data & Reporting. Removed duplicate legacy subcategories and grouped all character display, removal and merge settings together.
+- Standardized the reporting-period dropdown and inline help to match the Start of Week dropdown.
+- Added explicit confirmation for character removal and merging. The remove, merge-from and merge-to selectors start blank when settings are opened and reset when an action is requested, confirmed or cancelled. Confirmations store the exact character keys, preventing a shifted list from changing the intended target.
+- Prevented invalid character selections, removing the current character and merging a character into itself. Merge retains the source record and includes all reporting periods; deletion and merging refresh the ledger and character lists. Clear-data and week-start operations also handle the updated data structure.
+
+### Transaction tracking and migration
+
+- Fixed gold from accepted trades being classified as Unknown when the trade window closes before the money event. Match the expected incoming/outgoing amount and discard cancelled or expired trades. (#56)
+- Improved repair-cost classification for repair-all and individual repairs, including different money/durability event orders and early merchant closure. Match actual personal debits so guild-funded repairs do not create personal expenses or double-count spending. (#51)
+- Improved Warband bank accounting for asynchronous wallet and account-money events. Deposits and withdrawals are internal transfers rather than profit/loss; actual bank fees remain expenses. Ignore unrelated account-money changes outside the bank and include the Warband balance once in the main combined total.
+- Fixed phantom Unknown revenue/expenditure equal to the entire wallet balance during logout, reload or world transitions. Preserve the last valid live balance, settle only previously observed pending bank changes and resume reconciliation on entering the world. Genuine transactions that reduce the wallet to zero are still recorded.
+- Improved SavedVariables migration for existing and offline characters: preserve lifetime totals, initialize missing categories/periods and defaults, retain matching daily/weekly totals, and keep existing tab IDs, character keys and options.
+- Fixed day/week rollover date handling, including legacy clients that stored truncated textual dates. Match legacy markers on a best-effort basis and preserve nonzero legacy day/week totals in `legacyPeriodBackup` before resetting ambiguous periods. The archive is not automatically counted or restored.
+- Roll over day, week, month and year per character using the appropriate saved dates and configured week start, including while logged in. Keep independent last-seen dates and avoid backfilling new month/year reports from lifetime totals.
+- Existing incorrect transactions are not automatically removed on upgrade; back up SavedVariables before updating.
+
+### Performance, compatibility and maintenance
+
+- Record normal gold changes immediately and coalesce window/broker refreshes instead of repeatedly rebuilding the UI for bursts of events. Avoid unnecessary period scans and aggregate calculations while retaining accurate individual changes. (#55)
+- Removed the ledger from Blizzard's managed panel system and cleaned up unintended global variables to reduce the risk of UI taint and blocked actions, including reported boss-kill errors. This is a mitigation requiring live-client verification. (#52)
+- Fixed Spanish (esES) locale registration and filename casing; added English strings for new features and Spanish translations for the settings cog and character search. Other new untranslated strings fall back to English. (#54)
+- Updated README with reporting, search, settings, export, migration and balance behavior. Added automated mocked-Lua regression tests and static XML layout tests, plus an in-game release checklist.
+- Bumped the add-on version to 12.0.0; retained Retail interface version 120007.
+
+### Known limitations / follow-up
+
+- #18: Black Market refund mail classification still requires a real localized refund-mail example and in-game verification.
+- #31: Current month/year reporting, account-wide selection, broker formatting and window locking are implemented; previous week/month/year reports are not included.
+- #40: Export includes stored aggregate totals and balances, not individual timestamped transactions or graphs. The existing format does not contain a historical transaction ledger.
+- Back up SavedVariables before upgrading. The automated tests use simulated game APIs and static layout checks; live Retail testing of migration, event ordering, repairs, banking, trades and taint is still required (see tests/README.md).
+
 v 11.1.1
 
 - Bump toc to 120007
