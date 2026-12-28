@@ -481,6 +481,13 @@ local function RefreshCharacterOptions()
 	if registry then registry:NotifyChange("Accountant Characters") end
 end
 
+-- Management selections are deliberately temporary, never defaults.
+local function ResetCharacterSelections()
+	local hadSelection = removeCharacter ~= nil or mergeFrom ~= nil or mergeTo ~= nil
+	removeCharacter, mergeFrom, mergeTo = nil, nil, nil
+	return hadSelection
+end
+
 local acc_options_characters = {
 	name = L["Characters"],
 	type = "group",
@@ -523,7 +530,10 @@ local acc_options_characters = {
 					disabled = function() return not CanRemoveCharacter(removeCharacter) end,
 					func = function()
 						if CanRemoveCharacter(removeCharacter) then
-							StaticPopup_Show("ACCOUNTANT_REMOVE_CHARACTER", SC.CharacterLabel(removeCharacter), nil, removeCharacter)
+							local player = removeCharacter
+							ResetCharacterSelections()
+							RefreshCharacterOptions()
+							StaticPopup_Show("ACCOUNTANT_REMOVE_CHARACTER", SC.CharacterLabel(player), nil, player)
 						end
 					end,
 				},
@@ -559,8 +569,11 @@ local acc_options_characters = {
 					disabled = function() return not CanMergeCharacters(mergeFrom, mergeTo) end,
 					func = function()
 						if CanMergeCharacters(mergeFrom, mergeTo) then
-							StaticPopup_Show("ACCOUNTANT_MERGE_CHARACTERS", SC.CharacterLabel(mergeFrom),
-								SC.CharacterLabel(mergeTo), {from = mergeFrom, to = mergeTo})
+							local selection = {from = mergeFrom, to = mergeTo}
+							ResetCharacterSelections()
+							RefreshCharacterOptions()
+							StaticPopup_Show("ACCOUNTANT_MERGE_CHARACTERS", SC.CharacterLabel(selection.from),
+								SC.CharacterLabel(selection.to), selection)
 						end
 					end,
 				},
@@ -576,24 +589,29 @@ function SC.SetupCharacterConfirmations()
 		text = L["Remove all saved Accountant data for %s? This cannot be undone."],
 		button1 = L["Yes"], button2 = L["No"], timeout = 0, whileDead = true, hideOnEscape = true, showAlert = true,
 		OnAccept = function(_, player)
-			if not CanRemoveCharacter(player) then return end
-			local index = CharacterIndex(player)
-			if index then SC.ToonDelete(index) end
-			if removeCharacter == player then removeCharacter = nil end
-			if mergeFrom == player then mergeFrom = nil end
-			if mergeTo == player then mergeTo = nil end
+			if CanRemoveCharacter(player) then
+				local index = CharacterIndex(player)
+				if index then SC.ToonDelete(index) end
+			end
+			ResetCharacterSelections()
 			RefreshCharacterOptions()
+		end,
+		OnCancel = function()
+			if ResetCharacterSelections() then RefreshCharacterOptions() end
 		end,
 	}
 	StaticPopupDialogs["ACCOUNTANT_MERGE_CHARACTERS"] = {
 		text = L["Merge Accountant data from %s into %s? The source character is retained."],
 		button1 = L["Yes"], button2 = L["No"], timeout = 0, whileDead = true, hideOnEscape = true, showAlert = true,
 		OnAccept = function(_, selection)
-			if type(selection) ~= "table" or not CanMergeCharacters(selection.from, selection.to) then return end
-			SC.ToonMerge(selection.from, selection.to)
-			if mergeFrom == selection.from then mergeFrom = nil end
-			if mergeTo == selection.to then mergeTo = nil end
+			if type(selection) == "table" and CanMergeCharacters(selection.from, selection.to) then
+				SC.ToonMerge(selection.from, selection.to)
+			end
+			ResetCharacterSelections()
 			RefreshCharacterOptions()
+		end,
+		OnCancel = function()
+			if ResetCharacterSelections() then RefreshCharacterOptions() end
 		end,
 	}
 end
@@ -661,7 +679,14 @@ function SC.InitOptions()
 	AceConfig:RegisterOptionsTable("Accountant Data Reporting", acc_options_reporting)
 	SC.OptionsFrame, SC.OptionsCategoryID = AceConfigDialog:AddToBlizOptions("Accountant Main", L["Accountant"])
 	AceConfigDialog:AddToBlizOptions("Accountant Minimap", L["Minimap & Data Broker"], L["Accountant"])
-	AceConfigDialog:AddToBlizOptions("Accountant Characters", L["Characters"], L["Accountant"])
+	local charactersFrame = AceConfigDialog:AddToBlizOptions("Accountant Characters", L["Characters"], L["Accountant"])
+	-- Also reset when using Blizzard's Settings panel directly or switching pages.
+	charactersFrame:HookScript("OnHide", function()
+		ResetCharacterSelections()
+	end)
+	charactersFrame:HookScript("OnShow", function()
+		if ResetCharacterSelections() then RefreshCharacterOptions() end
+	end)
 	AceConfigDialog:AddToBlizOptions("Accountant Data Reporting", L["Data & Reporting"], L["Accountant"])
 end
 
@@ -678,6 +703,7 @@ function SC.OpenSettings()
 		end
 	end
 	if categoryID then
+		if ResetCharacterSelections() then RefreshCharacterOptions() end
 		-- The ledger has HIGH frame strata and could cover the settings panel.
 		AccountantFrame:Hide()
 		Settings.OpenToCategory(categoryID)

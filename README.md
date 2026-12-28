@@ -27,7 +27,7 @@ Click the cog next to the close button to open Accountant settings directly. Set
 
 - **General**: currency icons, window locking, login messages and version information.
 - **Minimap & Data Broker**: minimap visibility, broker balance and profit/loss, reporting period, gold-only display and tooltip.
-- **Characters**: realm scope, name format, character removal and merging. Remove and merge require confirmation; merge adds the saved totals to the destination but does not remove the source record.
+- **Characters**: realm scope, name format, character removal and merging. Remove and merge require confirmation. All three character selectors start blank each time the page is opened and are cleared when either action is requested, including cancelled confirmations. Merge adds the saved totals to the destination but does not remove the source record.
 - **Data & Reporting**: start of week (changing it resets weekly totals), export and clear all data.
 
 Use `/acc export` or **Export saved totals** under Data & Reporting to open a copyable tab-separated export of saved balances and income/expense totals by character, category and period. Amounts are raw copper. The export does not contain individual dated transactions; Accountant stores aggregates, not a transaction history. 

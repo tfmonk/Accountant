@@ -48,8 +48,10 @@ local lib = {
     ["AceAddon-3.0"]={NewAddon=function(_, addon) return addon end},
     ["AceLocale-3.0"]={NewLocale=function() return L end, GetLocale=function() return L end},
     ["AceConfigDialog-3.0"]={AddToBlizOptions=function(_, id, label, parent)
-        table.insert(categories,{id=id,label=label,parent=parent})
-        return {}, 100 + #categories
+        local panel = {scripts={}}
+        function panel:HookScript(event, callback) self.scripts[event]=callback end
+        table.insert(categories,{id=id,label=label,parent=parent,panel=panel})
+        return panel, 100 + #categories
     end},
     ["AceConfig-3.0"]={RegisterOptionsTable=function(_, name, value) options[name] = value end},
     ["AceConfigRegistry-3.0"]={NotifyChange=function(_, category) notifiedCategory=category end},
@@ -118,6 +120,13 @@ local function acceptPopup()
     popup=nil
     StaticPopupDialogs[confirmed.which].OnAccept(nil,confirmed.data)
 end
+local function cancelPopup()
+    assert(popup,"expected an open confirmation")
+    local cancelled=popup
+    popup=nil
+    StaticPopupDialogs[cancelled.which].OnCancel(nil,cancelled.data)
+end
+
 AddonCompartmentFrame={RegisterAddon=function(_, addon) compartment=addon end}
 Settings={OpenToCategory=function(id) openedCategory=id end}
 SettingsPanel={GetAllCategories=function()
@@ -443,7 +452,7 @@ assert(AccountantFrame.events.TRADE_CLOSED and AccountantFrame.events.TRADE_ACCE
 SC.OnEvent("PLAYER_LEAVING_WORLD")
 eq(player.options.current_tab,1,"save current tab on leaving world")
 flush()
--- Character management is safe even when deletion changes list positions.
+-- Management choices must be fresh on every settings visit and action.
 Accountant_SaveData["ARealm-DeleteMe"]=record(100,"Alliance","01/04/27",5)
 Accountant_SaveData["ARealm-Source"]=record(200,"Alliance","01/04/27",20)
 Accountant_SaveData["ARealm-Target"]=record(300,"Alliance","01/04/27",30)
@@ -452,36 +461,99 @@ SC.UtilToonDropDownList(true)
 local remove=charOptions.remove.args
 local merge=charOptions.merge.args
 local function index(key) return SC.TableContainsValue(SC.AllToons,key) end
-eq(remove.deltoon.disabled(),true,"remove requires a valid selection")
+local function selectCharacters(removeKey)
+    remove.deltoonlist.set(nil,index(removeKey or "ARealm-DeleteMe"))
+    merge.mergetoonfromlist.set(nil,index("ARealm-Source"))
+    merge.mergetoontolist.set(nil,index("ARealm-Target"))
+end
+local function assertBlank(reason)
+    eq(remove.deltoonlist.get(),nil,reason..": remove blank")
+    eq(merge.mergetoonfromlist.get(),nil,reason..": source blank")
+    eq(merge.mergetoontolist.get(),nil,reason..": destination blank")
+    eq(remove.deltoon.disabled(),true,reason..": remove disabled")
+    eq(merge.mergetoon.disabled(),true,reason..": merge disabled")
+end
+local characterPanel=categories[3].panel
+assertBlank("initial settings")
+selectCharacters()
+characterPanel.scripts.OnHide(characterPanel)
+assertBlank("leaving character settings")
+selectCharacters()
+characterPanel.scripts.OnShow(characterPanel)
+assertBlank("reopening native character settings")
+selectCharacters()
+SC.OpenSettings()
+assertBlank("reopening settings from cog")
+selectCharacters()
+broker.OnClick(nil,"RightButton")
+assertBlank("reopening settings from minimap")
+selectCharacters()
+compartment.func(nil,{buttonName="RightButton"})
+assertBlank("reopening settings from compartment")
+
 remove.deltoonlist.set(nil,index(SC.player))
 eq(remove.deltoon.disabled(),true,"cannot remove logged-in character")
 merge.mergetoonfromlist.set(nil,index("ARealm-Source"))
 merge.mergetoontolist.set(nil,index("ARealm-Source"))
 eq(merge.mergetoon.disabled(),true,"cannot merge character into itself")
-merge.mergetoontolist.set(nil,index("ARealm-Target"))
+selectCharacters()
 eq(merge.mergetoon.disabled(),false,"valid merge enabled")
-remove.deltoonlist.set(nil,index("ARealm-DeleteMe"))
+eq(remove.deltoon.disabled(),false,"valid removal enabled")
+
+-- Cancellation must leave all three choices blank and preserve the data.
 remove.deltoon.func()
 eq(popup.which,"ACCOUNTANT_REMOVE_CHARACTER","removal requests native confirmation")
 eq(popup.data,"ARealm-DeleteMe","confirmation carries character key, not list index")
+assertBlank("remove request")
+cancelPopup()
+assertBlank("cancelled removal")
+assert(Accountant_SaveData["ARealm-DeleteMe"],"cancelled removal preserves data")
+
+selectCharacters()
+merge.mergetoon.func()
+eq(popup.which,"ACCOUNTANT_MERGE_CHARACTERS","merge requests native confirmation")
+assertBlank("merge request")
+cancelPopup()
+assertBlank("cancelled merge")
+eq(Accountant_SaveData["ARealm-Target"].data.LOOT.Total.In,30,"cancelled merge does not change totals")
+
+-- Confirmations use captured keys, even after dropdowns have been cleared.
+selectCharacters()
+remove.deltoon.func()
 assert(Accountant_SaveData["ARealm-DeleteMe"],"no data deleted until confirmation")
+local removal=popup
+assertBlank("remove pending")
+remove.deltoon.func()
+merge.mergetoon.func()
+eq(popup,removal,"disabled actions cannot replace pending confirmation")
+-- Even if someone selects other characters while a confirmation is open,
+-- confirmation still uses the original key and resets the boxes again.
+selectCharacters("ARealm-Source")
 acceptPopup()
 eq(Accountant_SaveData["ARealm-DeleteMe"],nil,"confirmed character removed")
-eq(merge.mergetoonfromlist.get(),index("ARealm-Source"),"merge source preserved after earlier list entry deleted")
-eq(merge.mergetoontolist.get(),index("ARealm-Target"),"merge destination preserved after earlier entry deleted")
+assert(Accountant_SaveData["ARealm-Source"],"changing dropdown does not change removal target")
+assertBlank("confirmed removal")
+
+selectCharacters("ARealm-Source")
 merge.mergetoon.func()
 eq(popup.which,"ACCOUNTANT_MERGE_CHARACTERS","merge requests native confirmation")
 eq(popup.data.from,"ARealm-Source","confirmation source key")
 eq(popup.data.to,"ARealm-Target","confirmation destination key")
+assertBlank("merge pending")
 eq(Accountant_SaveData["ARealm-Target"].data.LOOT.Total.In,30,"no merge before confirmation")
+selectCharacters("ARealm-Target")
+merge.mergetoontolist.set(nil,index(SC.player))
 acceptPopup()
-eq(Accountant_SaveData["ARealm-Target"].data.LOOT.Total.In,50,"confirmed merge uses selected destination")
+eq(Accountant_SaveData["ARealm-Target"].data.LOOT.Total.In,50,"confirmed merge uses captured destination")
 eq(Accountant_SaveData["ARealm-Source"].data.LOOT.Total.In,20,"merge retains source as before")
 eq(notifiedCategory,"Accountant Characters","management page refreshed")
-eq(merge.mergetoon.disabled(),true,"merge selections cleared after successful action")
+assertBlank("confirmed merge")
+merge.mergetoon.func()
+eq(popup,nil,"repeat click cannot merge again without fresh selections")
+eq(Accountant_SaveData["ARealm-Target"].data.LOOT.Total.In,50,"no accidental repeat merge")
 reportOptions.reset.args.reset.func()
 eq(popup.which,"ACCOUNTANT_RESET","clear all data retains confirmation")
 eq(player.data.LOOT.Month.In,950,"clear does not execute without confirmation")
 popup=nil
 flush()
-print("PASS: migration, connected/all realms, pagination, transaction burst, trade, repair, bank, calendar rollovers, broker, export, keybind, options organization and character confirmations")
+print("PASS: migration, connected/all realms, pagination, transaction burst, trade, repair, bank, calendar rollovers, broker, export, keybind, options organization, character confirmations and selector resets")
