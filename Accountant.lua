@@ -2309,7 +2309,7 @@ function SC.ShowValues() -- Set the Accountant values based on the user selectio
 	elseif SC.TabMode() == "Month" or SC.TabMode() == "Year" then
 		local start = Accountant_SaveData[SC.player].options.periodtrackingstart
 		local periodStart = SC.TabMode() == "Month" and date("%Y-%m-01") or date("%Y-01-01")
-		AccountantFrameExtra:SetText(start > periodStart and L["Tracking since"] or L["Period start"])
+		AccountantFrameExtra:SetText((start > periodStart and L["Tracking since"] or L["Period start"])..":")
 		AccountantFrameExtraValue:SetText(SC.FormatDate(start > periodStart and start or periodStart))
 	else
 		AccountantFrameExtra:SetText("");

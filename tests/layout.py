@@ -70,24 +70,36 @@ dropdown_width = int(dropdown_button.find("./ui:Size/ui:AbsDimension", NS).attri
 assert int(dropdown.attrib["x"]) + dropdown_width + int(search_anchor.attrib["x"]) + search_width <= width, "search and dropdown fit inside frame"
 assert "Accountant.CharacterSearch_OnTextChanged" in search.find("./ui:Scripts/ui:OnTextChanged", NS).text
 
-# Period dates have a dedicated two-line slot between the ledger and tabs.
-# Their text is empty on All Chars, which uses the same slot for pagination.
+# Period dates are a single row above Revenue, aligned with the summary.
+# They must stay below the dropdown/search controls and left of the filters.
 period_label = main.find(".//ui:FontString[@name='$parentExtra']", NS)
 period_value = main.find(".//ui:FontString[@name='$parentExtraValue']", NS)
 period_anchor = period_label.find("./ui:Anchors/ui:Anchor", NS)
 value_anchor = period_value.find("./ui:Anchors/ui:Anchor", NS)
-assert period_anchor.attrib["point"] == "TOP" and period_anchor.attrib["relativePoint"] == "BOTTOM"
-assert period_anchor.attrib["relativeTo"] == "$parent" and int(period_anchor.attrib["x"]) == 0
-assert value_anchor.attrib["point"] == "TOP" and value_anchor.attrib["relativePoint"] == "BOTTOM"
-assert value_anchor.attrib["relativeTo"] == "$parentExtra" and int(value_anchor.attrib["x"]) == 0
+assert period_anchor.attrib["point"] == "BOTTOMLEFT" and period_anchor.attrib["relativePoint"] == "TOPLEFT"
+assert period_anchor.attrib["relativeTo"] == "$parentTotalIn" and int(period_anchor.attrib["x"]) == 0
+assert value_anchor.attrib["point"] == "LEFT" and value_anchor.attrib["relativePoint"] == "RIGHT"
+assert value_anchor.attrib["relativeTo"] == "$parentExtra" and int(value_anchor.attrib["x"]) == int(value_anchor.attrib["y"]) == 0
 label_size = period_label.find("./ui:Size", NS)
 value_size = period_value.find("./ui:Size", NS)
-period_top = height - int(period_anchor.attrib["y"])
-period_bottom = period_top + int(label_size.attrib["y"]) - int(value_anchor.attrib["y"]) + int(value_size.attrib["y"])
-assert period_top >= last_row_bottom + 4, "period label must not cover ledger"
-assert period_bottom <= tabs_top - 4, "period date must not cover tabs"
-assert all(0 < int(size.attrib["x"]) <= width for size in (label_size, value_size)), "period text fits inside frame"
-assert int(value_anchor.attrib["y"]) <= -1, "period date must not overlap its label"
+revenue = main.find(".//ui:FontString[@name='$parentTotalIn']/ui:Anchors/ui:Anchor/ui:Offset/ui:AbsDimension", NS)
+revenue_top = -int(revenue.attrib["y"])
+dropdown_height = int(dropdown_button.find("./ui:Size/ui:AbsDimension", NS).attrib["y"])
+dropdown_bottom = -int(dropdown.attrib["y"]) + dropdown_height
+search_height = int(search.find("./ui:Size", NS).attrib["y"])
+search_bottom = -int(dropdown.attrib["y"]) + (dropdown_height + search_height) / 2 - int(search_anchor.attrib["y"])
+period_bottom = revenue_top - int(period_anchor.attrib["y"])
+period_top = period_bottom - int(label_size.attrib["y"])
+assert period_top >= max(dropdown_bottom, search_bottom) + 4, "period text must not overlap selectors"
+assert period_bottom <= revenue_top - 3, "period text must not overlap Revenue"
+assert int(label_size.attrib["y"]) == int(value_size.attrib["y"]), "period label and date share one line"
+summary_label = root.find("./ui:FontString[@name='AccountantTextTemplate']/ui:Size/ui:AbsDimension", NS)
+summary_value = root.find("./ui:FontString[@name='AccountantValueTemplate']/ui:Size/ui:AbsDimension", NS)
+assert int(label_size.attrib["x"]) == int(summary_label.attrib["x"])
+assert int(value_size.attrib["x"]) == int(summary_value.attrib["x"]), "period date aligns with revenue value"
+filter_offset = main.find("./ui:Frames/ui:CheckButton[@name='AccountantFrameAllianceToggleButton']/ui:Anchors/ui:Anchor/ui:Offset/ui:AbsDimension", NS)
+period_right = int(revenue.attrib["x"]) + int(label_size.attrib["x"]) + int(value_size.attrib["x"])
+assert period_right + 32 <= width + int(filter_offset.attrib["x"]), "leave room for faction filter checkboxes"
 
 # The gear belongs in the header, immediately left of the close button.
 cog = main.find("./ui:Frames/ui:Button[@name='$parentSettingsButton']", NS)
@@ -100,4 +112,4 @@ for state in ["NormalTexture", "HighlightTexture"]:
     assert coords.attrib == {"left": "0", "right": "0.5", "top": "0", "bottom": "0.5"}, "show one cog, not the full sprite sheet"
 assert "Accountant.OpenSettings()" in cog.find("./ui:Scripts/ui:OnClick", NS).text
 assert "Accountant.SettingsButton_OnEnter(self)" in cog.find("./ui:Scripts/ui:OnEnter", NS).text
-print("PASS: seven independent tabs, correct visible order, all inside frame, rows and title separated, page controls and period dates above tabs, settings cog beside close button")
+print("PASS: seven independent tabs, correct visible order, all inside frame, period dates above Revenue, page controls above tabs, settings cog beside close button")

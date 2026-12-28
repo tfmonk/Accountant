@@ -312,18 +312,18 @@
 						</Anchor>
 					</Anchors>
 				</FontString>
-				<!-- Period status shares the space above the tabs with All Chars pagination.
+				<!-- Period status uses the same columns as the summary, just above Revenue.
 				     The date is only populated on Week, Month and Year. -->
-				<FontString name="$parentExtra" inherits="GameFontHighlightSmall" justifyH="CENTER" justifyV="MIDDLE" wordwrap="false">
-					<Size x="300" y="12"/>
+				<FontString name="$parentExtra" inherits="GameFontHighlightSmall" justifyH="LEFT" justifyV="MIDDLE" wordwrap="false">
+					<Size x="120" y="10"/>
 					<Anchors>
-						<Anchor point="TOP" relativeTo="$parent" relativePoint="BOTTOM" x="0" y="115"/>
+						<Anchor point="BOTTOMLEFT" relativeTo="$parentTotalIn" relativePoint="TOPLEFT" x="0" y="4"/>
 					</Anchors>
 				</FontString>
-				<FontString name="$parentExtraValue" inherits="GameFontNormalSmall" justifyH="CENTER" justifyV="MIDDLE" wordwrap="false">
-					<Size x="300" y="12"/>
+				<FontString name="$parentExtraValue" inherits="GameFontNormalSmall" justifyH="RIGHT" justifyV="MIDDLE" wordwrap="false">
+					<Size x="180" y="10"/>
 					<Anchors>
-						<Anchor point="TOP" relativeTo="$parentExtra" relativePoint="BOTTOM" x="0" y="-1"/>
+						<Anchor point="LEFT" relativeTo="$parentExtra" relativePoint="RIGHT" x="0" y="0"/>
 					</Anchors>
 				</FontString>
 				<!-- near bottom of Window -->
