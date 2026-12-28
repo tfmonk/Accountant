@@ -312,24 +312,18 @@
 						</Anchor>
 					</Anchors>
 				</FontString>
-				<!-- Week start -->
-				<FontString name="$parentExtra" inherits="GameFontHighlightSmall">
+				<!-- Period status shares the space above the tabs with All Chars pagination.
+				     The date is only populated on Week, Month and Year. -->
+				<FontString name="$parentExtra" inherits="GameFontHighlightSmall" justifyH="CENTER" justifyV="MIDDLE" wordwrap="false">
+					<Size x="300" y="12"/>
 					<Anchors>
-						<Anchor point="TOP" relativePoint="TOPLEFT">
-							<Offset>
-								<AbsDimension x="435" y="-36" />
-							</Offset>
-						</Anchor>
+						<Anchor point="TOP" relativeTo="$parent" relativePoint="BOTTOM" x="0" y="115"/>
 					</Anchors>
 				</FontString>
-				<!--  -->
-				<FontString name="$parentExtraValue" inherits="GameFontNormalSmall">
+				<FontString name="$parentExtraValue" inherits="GameFontNormalSmall" justifyH="CENTER" justifyV="MIDDLE" wordwrap="false">
+					<Size x="300" y="12"/>
 					<Anchors>
-						<Anchor point="TOP" relativeTo="$parentExtra" relativePoint="BOTTOM">
-							<Offset>
-								<AbsDimension x="0" y="0" />
-							</Offset>
-						</Anchor>
+						<Anchor point="TOP" relativeTo="$parentExtra" relativePoint="BOTTOM" x="0" y="-1"/>
 					</Anchors>
 				</FontString>
 				<!-- near bottom of Window -->
