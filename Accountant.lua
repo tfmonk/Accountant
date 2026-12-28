@@ -349,7 +349,7 @@ local acc_main_options = {
 		confcoinicons = {
 			name = L["Use coin icons"],
 			order = 2, type = "toggle", width = "full",
-			get = function() return Accountant_SaveData[SC.player].options.coinicons == true end,
+			get = function() return Accountant_SaveData[SC.player].options.coinicons ~= false end,
 			set = function(_, value)
 				Accountant_SaveData[SC.player].options.coinicons = value
 				if AccountantFrame:IsVisible() then SC.ShowValues() end
@@ -1242,7 +1242,7 @@ function SC.LoadSavedData() -- Load the account data of the character that is be
 	local defaults = {
 		showbutton = true, showbuttontotal = false, showbuttontotalselect = 1,
 		buttonpos = 0, weekstart = 1, date_format = 2, dateformat = 2,
-		totalcash = 0, cachebox = 0, hidelogin = false,
+		totalcash = 0, cachebox = 0, hidelogin = false, coinicons = true,
 		showAlliance = true, showHorde = true, current_tab = 1,
 		show_toons = SC.AllDropdown, showallrealms = false,
 	}
@@ -2132,7 +2132,7 @@ function SC.NiceCash(value, show_zero, show_neg, broker)
 		gold_str = gc..tostring(goldcom).."g"..FONT_COLOR_CODE_CLOSE
 		silver_str, copper_str = "", ""
 	end
-	if options and options.coinicons then
+	if options and options.coinicons ~= false then
 		gold_str = gold_str:gsub("g", "|TInterface\\MoneyFrame\\UI-GoldIcon:12:12|t")
 		silver_str = silver_str:gsub("s", "|TInterface\\MoneyFrame\\UI-SilverIcon:12:12|t")
 		copper_str = copper_str:gsub("c(%s*|r)", "|TInterface\\MoneyFrame\\UI-CopperIcon:12:12|t%1")

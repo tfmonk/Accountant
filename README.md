@@ -37,7 +37,7 @@ The **All Chars** tab includes connected realms. Enable **All Realms** in the wi
 
 Click the cog next to the close button to open Accountant settings directly. Settings are organized into four pages under Accountant:
 
-- **General**: toggle between coin icons and the traditional g/s/c letters (default), lock the window position, manage login messages and view version information.
+- **General**: toggle between coin icons (default) and the traditional g/s/c letters; existing explicit choices are retained, lock the window position, manage login messages and view version information.
 - **Minimap & Data Broker**: minimap visibility, broker balance and profit/loss, reporting period, gold-only display and tooltip.
 - **Characters**: realm scope, name format, character removal and merging. Remove and merge require confirmation. All three character selectors start blank each time the page is opened and are cleared when either action is requested, including cancelled confirmations. Merge adds the saved totals to the destination but does not remove the source record.
 - **Data & Reporting**: start of week (changing it resets weekly totals), date display format, export and clear all data.

@@ -16,7 +16,7 @@
 - Added period-start and tracking-since information so partial month/year totals are clearly identified.
 - Standardized the English financial summary and column heading to **Expenditure** (singular), matching Revenue.
 - Added an account-wide **Date format** setting under Data & Reporting: YYYY-MM-DD (ISO), DD/MM/YYYY and MM/DD/YYYY. Applies to Week Start, Tracking since, Period start and character last-seen dates; saved dates and exported dates always use ISO 8601, independent of display preference.
-- Added a **Use coin icons** option in General to switch gold, silver and copper between icons and the traditional g/s/c letters (the default). Added a separate **Gold only on broker** option that hides silver and copper on the broker without changing saved amounts. (#25)
+- Added a **Use coin icons** option in General to switch gold, silver and copper between icons (the default) and the traditional g/s/c letters. Existing explicit preferences are retained. Added a separate **Gold only on broker** option that hides silver and copper on the broker without changing saved amounts. (#25)
 - Added independent broker options for total gold, profit/loss and the minimap tooltip, with a reporting period selector for all six periods. The selector follows the ledger tab order while retaining the existing saved setting IDs. Improved broker balance and category tooltip calculations. (#25, #31)
 - Added **Export saved totals** under Data & Reporting and the `/acc export` command. Copy tab-separated data for every saved character, category and period, including income/expenses in raw copper, period dates, last saved balances, cache amounts and last-seen dates. (#40)
 

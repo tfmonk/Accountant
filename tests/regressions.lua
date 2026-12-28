@@ -237,6 +237,9 @@ eq(player.data.LOOT.Week.In,60,"current week history retained")
 eq(player.data.LOOT.Session.In,0,"session reset")
 eq(player.data.LOOT.Month.In,0,"no false monthly backfill")
 eq(player.data.LOOT.Year.In,0,"no false yearly backfill")
+eq(player.options.coinicons,true,"upgrade defaults to coin icons")
+local defaultCash=SC.NiceCash(12345,true,false)
+assert(defaultCash:find("UI%-GoldIcon") and defaultCash:find("UI%-SilverIcon") and defaultCash:find("UI%-CopperIcon"),"all three denominations default to icons")
 eq(Accountant_SaveData["ConnectedRealm-Hero"].data.LOOT.Day.In,0,"stale alt's day reset")
 eq(Accountant_SaveData["ConnectedRealm-Hero"].options.lastseen,"2026-12-25","alt last seen preserved in ISO")
 eq(player.options.date,"2026-12-28","numeric legacy day normalized to ISO")
@@ -284,6 +287,13 @@ eq(openedCategory,101,"legacy AceConfig fallback opens root")
 SC.OptionsCategoryID=101
 
 local general=options["Accountant Main"].args
+eq(general.confcoinicons.get(),true,"coin icon setting on by default")
+general.confcoinicons.set(nil,false)
+eq(player.options.coinicons,false,"explicit letters preference saved")
+local letters=SC.NiceCash(12345,true,false)
+assert(not letters:find("Icon",1,true) and letters:find("1g",1,true) and letters:find("23s",1,true) and letters:find("45c",1,true),"switching off icons restores letters")
+general.confcoinicons.set(nil,true)
+eq(general.confcoinicons.get(),true,"coin icons can be restored")
 local brokerDisplay=options["Accountant Minimap"].args.display
 assert(brokerDisplay.type=="group" and brokerDisplay.inline==true,"broker options use boxed inline layout")
 local brokerOptions=brokerDisplay.args
@@ -810,4 +820,9 @@ SetTime(2026,12,30) -- next Wednesday, same month and legacy prefix
 SC.RollPeriods(true)
 eq(legacy.data.LOOT.Week.In,0,"normalized date rolls over even in same month")
 eq(legacy.legacyPeriodBackup.data.LOOT.Week.In,900,"archive survives future rollover")
+-- Reinitializing saved data must not overwrite an explicit false preference.
+player.options.coinicons=false
+SC.LoadSavedData()
+eq(player.options.coinicons,false,"explicit letters preference survives loading")
+assert(not SC.NiceCash(12345,true,false):find("Icon",1,true),"letters stay enabled after reinitializing")
 print("PASS: legacy date migration and period backups, connected/all realms, pagination, transactions, calendar rollovers, broker, export, keybind and options")
