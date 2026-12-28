@@ -349,23 +349,18 @@
 		</Layers>
 
 		<Frames>
-			<Frame name="Accountant_CharDropDown" inherits="UIDropDownMenuTemplate" id="1" hidden="false">
+			<DropdownButton name="Accountant_CharDropDown" inherits="WowStyle1DropdownTemplate" id="1" hidden="false">
 				<Size>
-					<AbsDimension x="150" y="16"/>
+					<AbsDimension x="256" y="24"/>
 				</Size>
 				<Anchors>
 					<Anchor point="TOPLEFT" relativeTo="$parent" relativePoint="TOPLEFT">
 						<Offset>
-							<AbsDimension x="4" y="-34"/>
+							<AbsDimension x="20" y="-34"/>
 						</Offset>
 					</Anchor>
 				</Anchors>
-				<Scripts>
-					<OnShow>
-						Accountant.CharDropDown_OnShow();
-					</OnShow>
-				</Scripts>
-			</Frame>
+			</DropdownButton>
 			<Frame name="AccountantMoneyTotal">
 				<Anchors>
 					<Anchor point="TOP" relativeTo="Accountant_CharDropDown" relativePoint="BOTTOM">

@@ -104,10 +104,38 @@ for i=1,7 do
 end
 Accountant_CharDropDown=frame()
 local dropdownEntries={}
-function UIDropDownMenu_Initialize(_, callback) dropdownEntries={}; callback() end
-function UIDropDownMenu_AddButton(entry) table.insert(dropdownEntries, entry) end
-function UIDropDownMenu_SetSelectedValue(widget, value) widget.value=value end
-function UIDropDownMenu_SetWidth(widget, width) widget.width=width end
+local function refreshDropdownText(dropdown)
+    dropdown.value=nil
+    for _, entry in ipairs(dropdownEntries) do
+        if entry.isSelected(entry.value) then dropdown.value=entry.value; break end
+    end
+end
+function Accountant_CharDropDown:GenerateMenu()
+    dropdownEntries={}
+    self.scrollExtent=nil
+    local dropdown=self
+    local root={}
+    function root:SetScrollMode(extent) dropdown.scrollExtent=extent end
+    function root:CreateRadio(text, isSelected, select, value)
+        table.insert(dropdownEntries,{text=text,isSelected=isSelected,select=select,value=value})
+    end
+    self.generator(self,root)
+    refreshDropdownText(self)
+end
+function Accountant_CharDropDown:SetupMenu(generator)
+    self.generator=generator
+    self:GenerateMenu()
+end
+local function selectDropdownCharacter(key)
+    for _, entry in ipairs(dropdownEntries) do
+        if entry.value==key then
+            entry.select(entry.value)
+            refreshDropdownText(Accountant_CharDropDown)
+            return
+        end
+    end
+    error("Character not in dropdown: "..key)
+end
 function PlaySound() end
 DEFAULT_CHAT_FRAME={AddMessage=function() end}
 StaticPopupDialogs={}
@@ -175,9 +203,11 @@ eq(Accountant_SaveData["ConnectedRealm-Hero"].options.lastseen,"12/25/26","alt l
 eq(SC.GetCashForAllToons(false),105000,"connected character included; overlapping realm names excluded")
 eq(SC.CharacterLabel("Silvermoon-Hero"),"Hero-Silvermoon","name-realm display")
 eq(SC.CharacterLabel("ConnectedRealm-Hero"),"Hero-ConnectedRealm","same name remains distinguished by realm")
-SC.CharDropDown_OnShow()
+SC.CharDropDown_Setup()
 eq(dropdownEntries[2].text,"Hero-ConnectedRealm","dropdown labels use name-realm")
 eq(dropdownEntries[2].value,"ConnectedRealm-Hero","dropdown preserves legacy selection key")
+eq(dropdownEntries[1].value,SC.AllDropdown,"all chars remains first")
+eq(Accountant_CharDropDown.scrollExtent,nil,"small lists are not forced to scroll")
 -- The label preference is account-wide, changes immediately, and never
 -- changes the backing keys or realm-then-name sort order.
 Accountant_Options = {legacyPreference="keep"}
@@ -280,14 +310,29 @@ eq(SC.current_tab,4,"total keeps legacy ID")
 eq(AccountantFrameTab6.borderColor[1],0.36,"old tab deselected")
 SC.SetAllRealms(true)
 eq(SC.GetCashForAllToons(false),110000,"all realms totals")
-SC.CharDropDown_OnClick({value="ConnectedRealm-Hero"})
+selectDropdownCharacter("ConnectedRealm-Hero")
 eq(SC.GetCashForToons(),5000,"same name on different realm selected by full key")
-SC.CharDropDown_OnClick({value=SC.AllDropdown})
+selectDropdownCharacter(SC.AllDropdown)
 SC.SetAllRealms(false)
 for i=1,65 do
     Accountant_SaveData[string.format("Silvermoon-Alt%02d",i)]=record(1000,"Alliance","12/28/26")
 end
 SC.RollPeriods(true)
+SC.SetAllRealms(true)
+eq(#dropdownEntries,70,"all realms character menu includes every saved character plus All Chars")
+eq(Accountant_CharDropDown.scrollExtent,240,"long menu uses bounded native scrolling")
+eq(dropdownEntries[1].value,SC.AllDropdown,"all chars stays first in long menu")
+eq(dropdownEntries[#dropdownEntries].value,"Silvermoon-Hero","last character remains selectable")
+selectDropdownCharacter("Silvermoon-Alt65")
+eq(SC.show_toons,"Silvermoon-Alt65","last page character selected via menu data")
+eq(Accountant_CharDropDown.value,"Silvermoon-Alt65","dropdown selected label updated")
+selectDropdownCharacter("Other-Hero")
+eq(SC.show_toons,"Other-Hero","cross-realm character selected")
+SC.SetAllRealms(false)
+eq(SC.show_toons,SC.AllDropdown,"disabling all realms clears an out-of-scope selection")
+eq(Accountant_CharDropDown.value,SC.AllDropdown,"filtered selection label updated")
+eq(#dropdownEntries,68,"realm filter still applies to long menu")
+eq(Accountant_CharDropDown.scrollExtent,240,"a long single-realm menu also scrolls")
 SC.current_tab=5
 SC.ShowValues()
 eq(SC.GetCashForAllToons(false),170000,"65 extra characters do not zero the totals")
@@ -302,7 +347,7 @@ eq(AccountantFrameRow8Title.text,"","unused last page row cleared")
 local lastPageCharacter = AccountantFrameRow1.characterKey
 SC.SelectCharacterRow(AccountantFrameRow1)
 eq(SC.show_toons,lastPageCharacter,"select a character directly from paginated rows")
-SC.CharDropDown_OnClick({value=SC.AllDropdown})
+selectDropdownCharacter(SC.AllDropdown)
 SC.current_tab=1
 SC.ShowValues()
 eq(AccountantFrameCharacterPage:IsShown(),false,"page controls hidden outside character tab")

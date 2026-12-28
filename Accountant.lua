@@ -1127,6 +1127,7 @@ function SC.OnLoad()
 
 	-- Setup
 	SC.LoadSavedData();
+	SC.CharDropDown_Setup()
 	SC.SetLabels();
 	local position = Accountant_SaveData[SC.player].options.windowposition
 	if type(position) == "table" and position.point and position.relativePoint
@@ -1461,33 +1462,45 @@ function SC.ToonDropDownList()
 	table.sort(SC.Toons, CompareCharacters)
 end
 
-function SC.CharDropDown_Init()
+-- Use the retail menu system so long lists are bounded and scrollable,
+-- rather than constructing a legacy UIDropDownMenu button for every character.
+local function IsDropdownCharacterSelected(player)
+	return SC.show_toons == player
+end
+
+function SC.CharDropDown_OnClick(player)
+	SC.show_toons = player
+	SC.OnShow()
+end
+
+function SC.CharDropDown_Init(_, rootDescription)
 	SC.ToonDropDownList()
-	UIDropDownMenu_AddButton({text = L["All Chars"], value = SC.AllDropdown, func = SC.CharDropDown_OnClick})
+	if SC.show_toons ~= SC.AllDropdown and not SC.TableContainsValue(SC.Toons, SC.show_toons) then
+		SC.show_toons = SC.AllDropdown
+	end
+
+	-- About twelve visible radio rows, with the rest accessible by scrolling.
+	-- Short lists retain their normal height.
+	if #SC.Toons + 1 > 12 then rootDescription:SetScrollMode(240) end
+	rootDescription:CreateRadio(L["All Chars"], IsDropdownCharacterSelected, SC.CharDropDown_OnClick, SC.AllDropdown)
 	for _, player in ipairs(SC.Toons) do
-		UIDropDownMenu_AddButton({text = SC.CharacterLabel(player), value = player, func = SC.CharDropDown_OnClick})
+		rootDescription:CreateRadio(SC.CharacterLabel(player), IsDropdownCharacterSelected, SC.CharDropDown_OnClick, player)
 	end
 end
 
 function SC.CharDropDown_Setup()
-	SC.ToonDropDownList()
-	UIDropDownMenu_Initialize(Accountant_CharDropDown, SC.CharDropDown_Init)
-	if SC.show_toons ~= SC.AllDropdown and not SC.TableContainsValue(SC.Toons, SC.show_toons) then
+	if not SC.data then return end
+	if SC.show_toons ~= SC.AllDropdown and not SC.CharacterVisible(SC.show_toons, Accountant_SaveData[SC.show_toons], false) then
 		SC.show_toons = SC.AllDropdown
 	end
-	UIDropDownMenu_SetSelectedValue(Accountant_CharDropDown, SC.show_toons)
-end
-
-function SC.CharDropDown_OnShow()
-	if not SC.data then return end
-	SC.CharDropDown_Setup()
-	UIDropDownMenu_SetWidth(Accountant_CharDropDown, 240)
-end
-
-function SC.CharDropDown_OnClick(self)
-	SC.show_toons = self.value
-	UIDropDownMenu_SetSelectedValue(Accountant_CharDropDown, self.value)
-	SC.OnShow()
+	local dropdown = Accountant_CharDropDown
+	if not dropdown.accountantMenuReady then
+		dropdown:SetupMenu(SC.CharDropDown_Init)
+		dropdown.accountantMenuReady = true
+	else
+		-- Rebuild after an external selection, filter or name-format change.
+		dropdown:GenerateMenu()
+	end
 end
 
 function SC.SetRealmFirst(value)
@@ -1699,6 +1712,7 @@ function SC.OnEvent(event, arg1, arg2)
 				SC.RefreshConnectedRealms()
 				if not SC.CharacterVisible(SC.show_toons, Accountant_SaveData[SC.show_toons], false)
 					and SC.show_toons ~= SC.AllDropdown then SC.show_toons = SC.AllDropdown end
+				SC.CharDropDown_Setup()
 				SC.RollPeriods()
 				SC.ScheduleRefresh()
 			end
