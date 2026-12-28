@@ -397,69 +397,78 @@ local acc_options_minimap = {
 	name = L["Minimap & Data Broker"],
 	type = "group",
 	args = {
-		toggleminimapbutton = {
-			name = L["Display minimap button"],
-			desc = L["Display the minimap button"],
-			order = 1, type = "toggle", width = "full",
-			get = function() return Accountant_SaveData[SC.player].options.showbutton end,
-			set = function(_, value) SC.SetMinimapVisible(value) end,
-		},
-		confshowtotal = {
-			name = L["Show total gold on broker"],
-			order = 2, type = "toggle", width = "full",
-			get = function() return Accountant_SaveData[SC.player].options.showtotal == true end,
-			set = function(_, value)
-				Accountant_SaveData[SC.player].options.showtotal = value
-				SC:LDB_Update()
-			end,
-		},
-		confshowbrokerprofit = {
-			name = L["Show profit/loss on broker"],
-			desc = L["Show profit/loss for the selected period on the broker display."],
-			order = 3, type = "toggle", width = "full",
-			get = function() return Accountant_SaveData[SC.player].options.showbrokerprofit ~= false end,
-			set = function(_, value)
-				Accountant_SaveData[SC.player].options.showbrokerprofit = value
-				SC:LDB_Update()
-			end,
-		},
-		toggleminimapbuttonSelect = {
-			name = L["Reporting period"],
-			desc = L["Select the profit/loss period for the broker and minimap tooltip."],
-			order = 4, type = "select", width = "full",
-			get = function()
-				return SC.TableContainsValue(reportingOrder, Accountant_SaveData[SC.player].options.showbuttontotalselect) or 1
-			end,
-			set = function(_, value)
-				local period = reportingOrder[value]
-				if not period then return end
-				for _, record in pairs(Accountant_SaveData) do
-					if IsCharacter(record) then record.options.showbuttontotalselect = period end
-				end
-				SC:LDB_Update()
-			end,
-			values = function()
-				return {L["Session"], L["Day"], L["Week"], L["Month"], L["Year"], L["Total"]}
-			end,
-		},
-		confbrokergold = {
-			name = L["Gold only on broker"],
-			order = 5, type = "toggle", width = "full",
-			get = function() return Accountant_SaveData[SC.player].options.brokergoldonly == true end,
-			set = function(_, value)
-				Accountant_SaveData[SC.player].options.brokergoldonly = value
-				SC:LDB_Update()
-			end,
-		},
-		toggleminimapbuttonmoney = {
-			name = L["Show profit/loss in minimap tooltip"],
-			desc = L["Displays the above selected net profit/loss on the minimap button"],
-			order = 6, type = "toggle", width = "full",
-			get = function() return Accountant_SaveData[SC.player].options.showbuttontotal == true end,
-			set = function(_, value)
-				Accountant_SaveData[SC.player].options.showbuttontotal = value
-				SC:LDB_Update()
-			end,
+		display = {
+			name = L["Display preferences"], order = 1, type = "group", inline = true,
+			args = {
+				toggleminimapbutton = {
+					name = L["Display minimap button"],
+					desc = L["Display the minimap button"],
+					order = 1, type = "toggle", width = "full",
+					get = function() return Accountant_SaveData[SC.player].options.showbutton end,
+					set = function(_, value) SC.SetMinimapVisible(value) end,
+				},
+				confshowtotal = {
+					name = L["Show total gold on broker"],
+					order = 2, type = "toggle", width = "full",
+					get = function() return Accountant_SaveData[SC.player].options.showtotal == true end,
+					set = function(_, value)
+						Accountant_SaveData[SC.player].options.showtotal = value
+						SC:LDB_Update()
+					end,
+				},
+				confshowbrokerprofit = {
+					name = L["Show profit/loss on broker"],
+					desc = L["Show profit/loss for the selected period on the broker display."],
+					order = 3, type = "toggle", width = "full",
+					get = function() return Accountant_SaveData[SC.player].options.showbrokerprofit ~= false end,
+					set = function(_, value)
+						Accountant_SaveData[SC.player].options.showbrokerprofit = value
+						SC:LDB_Update()
+					end,
+				},
+				toggleminimapbuttonSelect = {
+					name = L["Reporting period"],
+					desc = L["Select the profit/loss period for the broker and minimap tooltip."],
+					order = 4, type = "select", width = "full",
+					get = function()
+						return SC.TableContainsValue(reportingOrder, Accountant_SaveData[SC.player].options.showbuttontotalselect) or 1
+					end,
+					set = function(_, value)
+						local period = reportingOrder[value]
+						if not period then return end
+						for _, record in pairs(Accountant_SaveData) do
+							if IsCharacter(record) then record.options.showbuttontotalselect = period end
+						end
+						SC:LDB_Update()
+					end,
+					values = function()
+						return {L["Session"], L["Day"], L["Week"], L["Month"], L["Year"], L["Total"]}
+					end,
+				},
+				periodnote = {
+					order = 5, type = "description",
+					name = L["Select the profit/loss period for the broker and minimap tooltip."],
+				},
+				confbrokergold = {
+					name = L["Gold only on broker"],
+					order = 6, type = "toggle", width = "full",
+					get = function() return Accountant_SaveData[SC.player].options.brokergoldonly == true end,
+					set = function(_, value)
+						Accountant_SaveData[SC.player].options.brokergoldonly = value
+						SC:LDB_Update()
+					end,
+				},
+				toggleminimapbuttonmoney = {
+					name = L["Show profit/loss in minimap tooltip"],
+					desc = L["Displays the above selected net profit/loss on the minimap button"],
+					order = 7, type = "toggle", width = "full",
+					get = function() return Accountant_SaveData[SC.player].options.showbuttontotal == true end,
+					set = function(_, value)
+						Accountant_SaveData[SC.player].options.showbuttontotal = value
+						SC:LDB_Update()
+					end,
+				},
+			},
 		},
 	},
 }

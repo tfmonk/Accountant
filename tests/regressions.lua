@@ -210,7 +210,13 @@ eq(openedCategory,101,"legacy AceConfig fallback opens root")
 SC.OptionsCategoryID=101
 
 local general=options["Accountant Main"].args
-local brokerOptions=options["Accountant Minimap"].args
+local brokerDisplay=options["Accountant Minimap"].args.display
+assert(brokerDisplay.type=="group" and brokerDisplay.inline==true,"broker options use boxed inline layout")
+local brokerOptions=brokerDisplay.args
+eq(brokerOptions.toggleminimapbuttonSelect.type,"select","reporting period uses standard dropdown")
+eq(brokerOptions.toggleminimapbuttonSelect.width,"full","reporting dropdown matches start of week")
+eq(brokerOptions.periodnote.type,"description","reporting dropdown has consistent inline help")
+eq(brokerOptions.periodnote.order,brokerOptions.toggleminimapbuttonSelect.order+1,"help immediately below dropdown")
 local charOptions=options["Accountant Characters"].args
 local reportOptions=options["Accountant Data Reporting"].args
 assert(not general.confrealmfirst and not general.confallrealms and not general.confexport and not general.confshowtotal,"moved controls not duplicated")
