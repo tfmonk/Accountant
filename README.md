@@ -15,7 +15,15 @@ Accountant is an independent Gold tracking addon that tells you exactly how much
 ## Independent tracking
 Accountant tracks income and expenses by session, day, week, calendar month, calendar year and lifetime total. You can see your largest income and expenditure categories.
 
-Month and year totals begin when you upgrade to a version that supports them. Existing lifetime totals are preserved; earlier transactions cannot be reconstructed from the old aggregates. The first month and year may therefore be partial.
+---
+
+### ⚠️ IMPORTANT: MONTH AND YEAR TOTALS ARE NOT RETROACTIVE
+
+**Month and Year report the CURRENT calendar month and calendar year, not the previous month/year or a rolling 30/365-day period.** Month resets on the first day of each month; Year resets on 1 January.
+
+**If you are upgrading from a version without these reports, tracking starts on your first login after upgrading to 12.0.0.** Previous income and expenditure CANNOT be included retrospectively. Your first month and year may therefore contain only partial totals, not the full calendar period. Your existing lifetime totals are preserved.
+
+---
 
 When migrating from an older version, existing daily/weekly totals are retained if the stored date marker matches the current period. Some legacy clients stored ambiguous eight-character dates (such as "Wed Dec "), which cannot distinguish dates within a month or year. Matching these legacy markers is best-effort; nonzero legacy day/week totals are also copied to each character's `legacyPeriodBackup` in SavedVariables before rollover. The archive is not included in displayed totals, and is not reapplied automatically.
 
@@ -27,7 +35,7 @@ The **All Chars** tab includes connected realms. Enable **All Realms** in the wi
 
 Click the cog next to the close button to open Accountant settings directly. Settings are organized into four pages under Accountant:
 
-- **General**: currency icons, window locking, login messages and version information.
+- **General**: toggle between coin icons and the traditional g/s/c letters (default), lock the window position, manage login messages and view version information.
 - **Minimap & Data Broker**: minimap visibility, broker balance and profit/loss, reporting period, gold-only display and tooltip.
 - **Characters**: realm scope, name format, character removal and merging. Remove and merge require confirmation. All three character selectors start blank each time the page is opened and are cleared when either action is requested, including cancelled confirmations. Merge adds the saved totals to the destination but does not remove the source record.
 - **Data & Reporting**: start of week (changing it resets weekly totals), export and clear all data.
@@ -42,7 +50,7 @@ The money information is saved for each character on each realm. You must log in
 
 Accountant is Data Broker compliant.
 
-Always make sure you are running the newest version of accountant.
+Always make sure you are running the newest version of Accountant. See the [changelog](ChangeLog.md) for release notes.
 
 
 ## Issues & Features Requests
@@ -60,4 +68,4 @@ It's not necessary, but if you feel like supporting the development I'll gladly 
 
 ## Development tests
 
-From the addon directory, run `lua tests/regressions.lua` (also works with `texlua`). These regression tests use mocked game APIs; see [the in-game checklist](tests/README.md) before releasing.
+From the addon directory, run `lua tests/regressions.lua` (also works with `texlua`) and `python tests/layout.py`. These tests use mocked game APIs and static XML layout checks; see [the in-game checklist](tests/README.md) before releasing.
