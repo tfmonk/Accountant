@@ -1,0 +1,314 @@
+-- Run from the addon directory: lua tests/regressions.lua
+-- Mocked retail API/event tests. These do not replace testing in a WoW client.
+local function eq(actual, expected, description)
+    assert(actual == expected, description.." (expected "..tostring(expected)..", got "..tostring(actual)..")")
+end
+local now = os.time({year=2026, month=12, day=28, hour=12, min=0, sec=0})
+local clock, money, bank, quote = 100, 100000, 200000, 1000
+local tradeIn, tradeOut, repairMode = 0, 0, false
+local timers, hooks, options = {}, {}, {}
+function date(fmt, stamp) return os.date(fmt or "%m/%d/%y", stamp or now) end
+function time(t) return t and os.time(t) or now end
+function GetTime() return clock end
+function GetMoney() return money end
+function GetRealmName() return "Silvermoon" end
+C_AutoComplete = {GetAutoCompleteRealms=function() return {"Connected Realm"} end}
+function UnitName() return "Hero" end
+function UnitFactionGroup() return "Alliance" end
+function GetPlayerTradeMoney() return tradeOut end
+function GetTargetTradeMoney() return tradeIn end
+function GetRepairAllCost() return quote, quote > 0 end
+function CanMerchantRepair() return true end
+function InRepairMode() return repairMode end
+function RepairAllItems() hooks.RepairAllItems() end
+function hooksecurefunc(name, callback) hooks[name] = callback end
+function GetInboxNumItems() return 0 end
+C_Bank = {FetchDepositedMoney=function() return bank end}
+C_AddOns = {GetAddOnMetadata=function(_, field) return field end}
+C_Timer = {After=function(_, callback) table.insert(timers, callback) end}
+local function flush()
+    local iterations = 0
+    while #timers > 0 do
+        iterations = iterations + 1
+        assert(iterations < 10, "timer loop")
+        local pending = timers
+        timers = {}
+        clock = clock + 0.1
+        for _, callback in ipairs(pending) do callback() end
+    end
+end
+function SetTime(year, month, day)
+    now = os.time({year=year, month=month, day=day, hour=12, min=0, sec=0})
+end
+
+-- Locale and addon libraries.
+local L, broker = {}, nil
+local lib = {
+    ["AceAddon-3.0"]={NewAddon=function(_, addon) return addon end},
+    ["AceLocale-3.0"]={NewLocale=function() return L end, GetLocale=function() return L end},
+    ["AceConfigDialog-3.0"]={AddToBlizOptions=function() return {} end},
+    ["AceConfig-3.0"]={RegisterOptionsTable=function(_, name, value) options[name] = value end},
+    ["LibDBIcon-1.0"]={},
+    ["LibDataBroker-1.1"]={NewDataObject=function(_, _, object) broker=object; return object end},
+}
+function LibStub(name) return assert(lib[name], name) end
+dofile("Locale/enUS.lua")
+for key, value in pairs(L) do if value == true then L[key]=key end end
+setmetatable(L, {__index=function(_, key) error("Missing locale key: "..key) end})
+
+-- Minimal frame mock, with the addon window's visibility tracked independently.
+local methods = {}
+function methods:SetText(text) self.text = text end
+function methods:GetText() return self.text or "" end
+function methods:SetChecked(value) self.checked=value end
+function methods:GetChecked() return self.checked end
+function methods:SetEnabled(value) self.enabled=value end
+function methods:Show() self.shown=true end
+function methods:Hide() self.shown=false end
+function methods:IsShown() return self.shown or false end
+methods.IsVisible = methods.IsShown
+function methods:GetPoint() return "TOPLEFT", UIParent, "TOPLEFT", 400, -104 end
+function methods:RegisterEvent(event) self.events=self.events or {}; self.events[event]=true end
+for _, method in ipairs({"SetWidth","ClearAllPoints","SetPoint","SetSize","SetFrameStrata","SetClampedToScreen","SetBackdrop","EnableMouse","SetScript","SetMultiLine","SetFontObject","SetAutoFocus","SetScrollChild","HighlightText","SetFocus","StartMoving","StopMovingOrSizing"}) do methods[method]=function() end end
+local function frame() return setmetatable({}, {__index=methods}) end
+function methods:CreateFontString() return frame() end
+function getglobal(name) return _G[name] end
+function CreateFrame() return frame() end
+UIParent=frame()
+UISpecialFrames={}
+BACKDROP_TOAST_12_12={}
+ChatFontNormal={}
+tinsert=table.insert
+AccountantFrame=frame()
+for _, name in ipairs({"Source","In","Out","TitleText","TotalIn","TotalInValue","TotalOut","TotalOutValue","TotalFlow","TotalFlowValue","TotalWarband","TotalWarbandValue","MoneyTotal","MoneyTotalValue","Extra","ExtraValue","CacheBox","CacheAmount","CacheAmountGold","CacheAmountSilver","CacheAmountCopper","CacheUpdate","AllianceToggleButton","AllianceToggleButtonText","HordeToggleButton","HordeToggleButtonText","AllRealmsToggleButton","AllRealmsToggleButtonText","CharacterPage","CharacterPrevious","CharacterNext"}) do _G["AccountantFrame"..name]=frame() end
+for i=1,15 do
+    _G["AccountantFrameRow"..i]=frame()
+    for _, field in ipairs({"Title","In","Out"}) do _G["AccountantFrameRow"..i..field]=frame() end
+end
+for i=1,7 do _G["AccountantFrameTab"..i]=frame() end
+Accountant_CharDropDown=frame()
+function UIDropDownMenu_Initialize(_, callback) callback() end
+function UIDropDownMenu_AddButton() end
+function UIDropDownMenu_SetSelectedValue(widget, value) widget.value=value end
+function UIDropDownMenu_SetWidth() end
+function PanelTemplates_SetNumTabs(_, n) eq(n,7,"number of tabs") end
+function PanelTemplates_SetTab() end
+function PanelTemplates_UpdateTabs() end
+function PlaySound() end
+DEFAULT_CHAT_FRAME={AddMessage=function() end}
+StaticPopupDialogs={}
+AddonCompartmentFrame={RegisterAddon=function() end}
+FONT_COLOR_CODE_CLOSE="|r"
+GREEN_FONT_COLOR_CODE="|cff00ff00"
+RED_FONT_COLOR_CODE="|cffff0000"
+strfind=string.find
+strsub=string.sub
+format=string.format
+COPPER_PER_GOLD=10000
+COPPER_PER_SILVER=100
+
+dofile("AccountantData.lua")
+dofile("Accountant.lua")
+local SC=Accountant
+local function record(balance, faction, seen, amount)
+    return {options={totalcash=balance, faction=faction or "Alliance", date=seen, weekstart=1, dateweek="12/27/26"},
+            data={LOOT={Total={In=amount or 100,Out=0},Day={In=50,Out=0},Week={In=60,Out=0},Session={In=20,Out=0}}}}
+end
+Accountant_SaveData={
+    ["Silvermoon-Hero"]=record(money,"Alliance","12/28/26",5000),
+    ["ConnectedRealm-Hero"]=record(5000,"Horde","12/25/26"),
+    ["NotSilvermoon-Hero"]=record(2500,"Alliance","12/28/26"),
+    ["Other-Hero"]=record(2500,"Alliance","12/28/26"),
+}
+local player=Accountant_SaveData["Silvermoon-Hero"]
+SC.RegisterEvents(AccountantFrame)
+SC.OnEvent("ACCOUNT_MONEY") -- early event must be ignored
+SC.OnEvent("PLAYER_ENTERING_WORLD")
+flush()
+eq(player.data.LOOT.Total.In,5000,"existing lifetime amount retained")
+eq(player.data.LOOT.Day.In,50,"current day history retained")
+eq(player.data.LOOT.Week.In,60,"current week history retained")
+eq(player.data.LOOT.Session.In,0,"session reset")
+eq(player.data.LOOT.Month.In,0,"no false monthly backfill")
+eq(player.data.LOOT.Year.In,0,"no false yearly backfill")
+eq(Accountant_SaveData["ConnectedRealm-Hero"].data.LOOT.Day.In,0,"stale alt's day reset")
+eq(Accountant_SaveData["ConnectedRealm-Hero"].options.lastseen,"12/25/26","alt last seen preserved")
+eq(SC.GetCashForAllToons(false),105000,"connected character included; overlapping realm names excluded")
+SC.SetAllRealms(true)
+eq(SC.GetCashForAllToons(false),110000,"all realms totals")
+SC.CharDropDown_OnClick({value="ConnectedRealm-Hero"})
+eq(SC.GetCashForToons(),5000,"same name on different realm selected by full key")
+SC.CharDropDown_OnClick({value=SC.AllDropdown})
+SC.SetAllRealms(false)
+for i=1,65 do
+    Accountant_SaveData[string.format("Silvermoon-Alt%02d",i)]=record(1000,"Alliance","12/28/26")
+end
+SC.RollPeriods(true)
+SC.current_tab=5
+SC.ShowValues()
+eq(SC.GetCashForAllToons(false),170000,"65 extra characters do not zero the totals")
+eq(AccountantFrameCharacterPage.text,"1 / 5","first page")
+SC.ChangeCharacterPage(4)
+eq(AccountantFrameCharacterPage.text,"5 / 5","last page")
+eq(AccountantFrameCharacterNext.enabled,false,"last page next button disabled")
+eq(AccountantFrameRow8Title.text,"","unused last page row cleared")
+local lastPageCharacter = AccountantFrameRow1.characterKey
+SC.SelectCharacterRow(AccountantFrameRow1)
+eq(SC.show_toons,lastPageCharacter,"select a character directly from paginated rows")
+SC.CharDropDown_OnClick({value=SC.AllDropdown})
+SC.current_tab=1
+SC.ShowValues()
+eq(AccountantFrameCharacterPage:IsShown(),false,"page controls hidden outside character tab")
+
+-- Rapid player money changes must never be netted together or recorded twice.
+flush()
+local updates=0
+local update=SC.LDB_Update
+SC.LDB_Update=function(self) updates=updates+1; update(self) end
+local function change(delta) money=money+delta; SC.OnEvent("PLAYER_MONEY") end
+SC.OnEvent("MERCHANT_SHOW")
+change(-500)
+SC.OnEvent("MERCHANT_CLOSED")
+SC.OnEvent("LOOT_OPENED")
+change(800)
+eq(player.data.MERCH.Session.Out,500,"merchant expense recorded immediately")
+eq(player.data.LOOT.Session.In,800,"loot increase recorded immediately")
+eq(#timers,1,"one refresh for burst")
+AccountantFrame:Show()
+flush()
+eq(updates,1,"visible window and LDB refresh once")
+eq(player.data.LOOT.Month.In,800,"new monthly data")
+eq(player.data.LOOT.Year.In,800,"new yearly data")
+AccountantFrame:Hide()
+
+SC.OnEvent("TRADE_SHOW")
+tradeIn,tradeOut=600,0
+SC.OnEvent("TRADE_ACCEPT_UPDATE",1,0) -- local player accepts first
+SC.OnEvent("TRADE_CLOSED")
+change(600)
+eq(player.data.TRADE.Session.In,600,"accepted incoming trade after frame close")
+SC.OnEvent("TRADE_SHOW")
+tradeIn,tradeOut=0,300
+SC.OnEvent("TRADE_ACCEPT_UPDATE",1,1)
+change(-300)
+SC.OnEvent("TRADE_CLOSED")
+eq(player.data.TRADE.Session.Out,300,"accepted outgoing trade before frame close")
+SC.OnEvent("TRADE_SHOW")
+tradeIn,tradeOut=300,0
+SC.OnEvent("TRADE_ACCEPT_UPDATE",1,1)
+SC.OnEvent("TRADE_REQUEST_CANCEL")
+SC.OnEvent("TRADE_CLOSED")
+change(300)
+eq(player.data.TRADE.Session.In,600,"cancelled trade does not misclassify later payment")
+eq(player.data.OTHER.Session.In,300,"unrelated income remains unknown")
+flush()
+
+-- Repair-all with personal gold should classify even when the window closes first.
+quote=1000
+SC.OnEvent("MERCHANT_SHOW")
+RepairAllItems()
+SC.OnEvent("MERCHANT_CLOSED")
+change(-1000)
+eq(player.data.REPAIRS.Session.Out,1000,"repair all personal cost")
+eq(player.data.MERCH.Session.Out,500,"repair not counted as purchase")
+SC.OnEvent("MERCHANT_SHOW")
+RepairAllItems() -- no personal debit, guild pays
+quote=0
+SC.OnEvent("UPDATE_INVENTORY_DURABILITY")
+clock=clock+3
+change(-120)
+eq(player.data.REPAIRS.Session.Out,1000,"guild repair not counted as personal spending")
+eq(player.data.MERCH.Session.Out,620,"normal purchase after expired repair")
+-- Single item repair: money can arrive before durability update.
+quote=400
+SC.OnEvent("MERCHANT_UPDATE")
+repairMode=true
+change(-100)
+quote=300
+SC.OnEvent("UPDATE_INVENTORY_DURABILITY")
+eq(player.data.REPAIRS.Session.Out,1100,"confirmed single item repair after gold event")
+eq(player.data.MERCH.Session.Out,620,"reclassification does not double count")
+-- Durability can arrive before money too.
+quote=200
+SC.OnEvent("UPDATE_INVENTORY_DURABILITY")
+change(-100)
+eq(player.data.REPAIRS.Session.Out,1200,"confirmed single item repair before gold event")
+repairMode=false
+SC.OnEvent("MERCHANT_CLOSED")
+flush()
+
+SC.OnEvent("BANKFRAME_OPENED")
+change(-1000)
+bank=bank+1000
+SC.OnEvent("ACCOUNT_MONEY")
+flush()
+eq(player.data.BANK.Session.Out,0,"deposit is internal transfer")
+eq(player.options.totalcash,money,"balance still updated")
+bank=bank-700
+SC.OnEvent("ACCOUNT_MONEY")
+change(700)
+flush()
+eq(player.data.BANK.Session.In,0,"withdrawal is internal transfer")
+change(-200) -- bank tab purchase
+flush()
+eq(player.data.BANK.Session.Out,200,"bank fee recorded")
+SC.OnEvent("BANKFRAME_CLOSED")
+bank=bank+900
+SC.OnEvent("ACCOUNT_MONEY")
+flush()
+eq(player.data.BANK.Session.Out,200,"account money outside a bank does not record phantom fees")
+
+-- Date rollovers while still logged in.
+local lifetime=player.data.LOOT.Total.In
+SetTime(2027,1,1)
+SC.OnEvent("LOOT_OPENED")
+change(900)
+eq(player.data.LOOT.Day.In,900,"day rolls before recording")
+eq(player.data.LOOT.Month.In,900,"month rolls before recording")
+eq(player.data.LOOT.Year.In,900,"year rolls before recording")
+eq(player.data.LOOT.Total.In,lifetime+900,"rollovers preserve lifetime")
+eq(player.data.LOOT.Week.In,60+800+900,"week crossing calendar year stays intact")
+SetTime(2027,1,4)
+change(50)
+eq(player.data.LOOT.Week.In,50,"week rolls even when player skipped boundary day")
+eq(player.data.LOOT.Month.In,950,"month retained across weekly rollover")
+SC.current_tab=6
+SC.ShowValues()
+eq(SC.TabMode(),"Month","monthly tab ID")
+SC.current_tab=7
+SC.ShowValues()
+eq(SC.TabMode(),"Year","yearly tab ID")
+SC.current_tab=5
+eq(SC.TabMode(),nil,"legacy all chars tab ID preserved")
+SC.current_tab=1
+
+-- Broker settings affect the display, not raw currency totals.
+player.options.showtotal=true
+player.options.showbrokerprofit=false
+player.options.brokergoldonly=true
+player.options.coinicons=true
+SC:LDB_Update()
+assert(broker.text:find("UI%-GoldIcon"),"broker gold uses icons")
+assert(not broker.text:find("SilverIcon",1,true),"broker hides silver")
+assert(not broker.text:find("Sess",1,true),"broker hides session profit")
+local _, raw, gold, silver, copper=SC.NiceCash(12345,true,true,true)
+eq(raw,12345,"formatting leaves raw copper unchanged")
+eq(gold,1,"gold split")
+eq(silver,23,"silver split")
+eq(copper,45,"copper split")
+local export = SC.ExportText()
+assert(export:find("Silvermoon%-Hero\tLOOT\tMonth\t950\t0"),"export includes actual period data")
+assert(export:find("Character\tCategory\tPeriod",1,true),"export includes header")
+SC.ShowExport()
+eq(SC.exportEdit.text,export,"export box contains TSV")
+
+SC.LeftButton_OnClick()
+eq(AccountantFrame:IsShown(),true,"keybind toggle opens addon")
+SC.LeftButton_OnClick()
+eq(AccountantFrame:IsShown(),false,"keybind toggle closes addon")
+eq(BINDING_NAME_ACCOUNTANTTOG,"Toggle Accountant","binding has usable display name")
+assert(AccountantFrame.events.TRADE_CLOSED and AccountantFrame.events.TRADE_ACCEPT_UPDATE,"trade event registration")
+SC.OnEvent("PLAYER_LEAVING_WORLD")
+eq(player.options.current_tab,1,"save current tab on leaving world")
+flush()
+print("PASS: migration, connected/all realms, pagination, transaction burst, trade, repair, bank, calendar rollovers, broker, export, keybind")

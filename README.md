@@ -13,17 +13,25 @@ Accountant is an independent Gold tracking addon that tells you exactly how much
 
 
 ## Independent tracking
-Accountant allows you to sort your income and expense by Total , Monthly, Weekly, and daily earned gold. You can also check where your biggest income is and what you spend most of your gold on.
+Accountant tracks income and expenses by session, day, week, calendar month, calendar year and lifetime total. You can see your largest income and expenditure categories.
+
+Month and year totals begin when you upgrade to a version that supports them. Existing lifetime totals are preserved; earlier transactions cannot be reconstructed from the old aggregates. The first month and year may therefore be partial.
 
 
 ## Quick Start
-To open the Accountant window, type `/acc` into your chat and hit enter or use the minimap icon. 
+To open the Accountant window, type `/acc` into your chat and hit enter, use the minimap icon, or assign the **Toggle Accountant** keybind.
+
+The **All Chars** tab includes connected realms. Enable **All Realms** in the window or in the addon options to see all saved characters across realms. Use the previous/next buttons to browse large character lists or click a character row to select its detailed ledger. The total includes every character in the selected realm/faction scope, regardless of the current page. The Warband bank is displayed separately and included once in the main window's combined total.
+
+In the addon options, you can show or hide the broker balance and profit/loss independently, choose the profit/loss period under Minimap Options, display only gold on the broker, use coin icons, and lock the window position.
+
+Use `/acc export` or **Export saved totals** in options to open a copyable tab-separated export of saved balances and income/expense totals by character, category and period. Amounts are raw copper. The export does not contain individual dated transactions; Accountant stores aggregates, not a transaction history. 
 
 
 ## Extra information
 Accountant includes a "cache box" that will 'hide' gold from the total displayed in the main window or the LDB. It in no way changes the gold you have.
 
-The money information will be saved for each character on each realm. You must log in to each character before it can be shown in Accountant.
+The money information is saved for each character on each realm. You must log in to each character before it can be shown in Accountant; balances for offline characters are their last saved values.
 
 Accountant is Data Broker compliant.
 
@@ -41,3 +49,8 @@ Please help localize Accountant by submitting a translation here [Localization P
 It's not necessary, but if you feel like supporting the development I'll gladly accept any amount.
 
 [![Donate on Paypal](https://www.paypalobjects.com/en_US/i/btn/btn_donateCC_LG.gif)](https://www.paypal.com/donate/?business=V8QUJL5X3TMG6&no_recurring=0&item_name=Thank+you+for+wanting+to+support+the+World+of+Warcraft+Accountant+Addon+Development&currency_code=GBP)
+
+
+## Development tests
+
+From the addon directory, run `lua tests/regressions.lua` (also works with `texlua`). These regression tests use mocked game APIs; see [the in-game checklist](tests/README.md) before releasing.

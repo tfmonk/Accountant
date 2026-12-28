@@ -17,7 +17,7 @@ SC.DEV = true;
 
 SC.data = nil;
 SC.MaxRows = 15
-SC.AllCharsMaxRows = 60 -- Per the rows implemented in the XML
+SC.characterPage = 1
 SC.mode = "";
 SC.refund_mode = "";
 SC.sender = "";
@@ -28,15 +28,18 @@ SC.current_tab = 1;
 Accountant.player = "";
 SC.show_toons = ""
 SC.could_repair = false;
-SC.can_repair = "";
-SC.repair_cost, SC.repair_money = 0,0;
+SC.repair_cost = 0;
 SC.bankopened = false;
-SC.warbandbankaction = false;
 SC.bankcash = 0;
 SC.bankwarbandcash = 0;
 
-local Accountant_RepairAllItems_old;
-local Accountant_CursorHasItem_old;
+-- Only the presentation is throttled; gold is recorded at the event.
+local refreshPending = false
+local bankRefreshPending = false
+local tradeExpected, tradeExpires
+local repairExpected, repairExpires
+local repairCandidate, confirmedRepair
+local lastPeriodDay
 local tmpstr = "";
 
 --local cdate = date("%d/%m/%y");
@@ -58,20 +61,61 @@ function SC.TableContainsValue(table, value)
 	return nil
 end
 
+local function RealmKey(realm)
+	return (realm or ""):gsub("[%s%-]", ""):lower()
+end
+
+local function CharacterRealm(player)
+	return type(player) == "string" and player:match("^(.-)%-")
+end
+
 local function MatchRealm(player, realm)
-	local r = string.gsub (realm, "[%c%(%)%[%]%$%^]", "~")
-	local p = string.gsub (player, "[%c%(%)%[%]%$%^]", "~")
---[[
-SC.Print("MatchRealm: "
-	.."p: '"..p.."'"
-	.."r: '"..r.."'"
-	)
---]]
-	if (string.find(p, r) == nil) then
-		return nil
-	else
-		return true
+	return CharacterRealm(player) ~= nil and RealmKey(CharacterRealm(player)) == RealmKey(realm)
+end
+
+local function IsCharacter(record)
+	return type(record) == "table" and type(record.options) == "table" and type(record.data) == "table"
+end
+
+function SC.RefreshConnectedRealms()
+	SC.connectedRealms = {[RealmKey(SC.Realm)] = true}
+	local getRealms = C_AutoComplete and C_AutoComplete.GetAutoCompleteRealms or GetAutoCompleteRealms
+	if getRealms then
+		local realms = {getRealms()}
+		if type(realms[1]) == "table" then realms = realms[1] end
+		for _, realm in ipairs(realms) do
+			if type(realm) == "string" then SC.connectedRealms[RealmKey(realm)] = true end
+		end
 	end
+end
+
+function SC.CharacterVisible(player, record, selectedOnly)
+	if not IsCharacter(record) then return false end
+	local faction = record.options.faction
+	local factionVisible = ((faction == "Alliance" or faction == L["Alliance"]) and SC.ShowAlliance)
+		or ((faction == "Horde" or faction == L["Horde"]) and SC.ShowHorde)
+	-- Neutral/legacy unknown factions are included only when neither faction is filtered out.
+	if not factionVisible and faction ~= "Alliance" and faction ~= L["Alliance"]
+		and faction ~= "Horde" and faction ~= L["Horde"] then
+		factionVisible = SC.ShowAlliance and SC.ShowHorde
+	end
+	if not factionVisible then return false end
+	if not SC.ShowAllRealms and not MatchRealm(player, SC.Realm)
+		and not (SC.connectedRealms and SC.connectedRealms[RealmKey(CharacterRealm(player))]) then
+		return false
+	end
+	return not selectedOnly or SC.show_toons == SC.AllDropdown or SC.show_toons == player
+end
+
+local function CharacterLabel(player)
+	if SC.ShowAllRealms or not MatchRealm(player, SC.Realm) then return player end
+	return player:match("^[^-]+%-(.+)$") or player
+end
+
+-- Existing character tab ID 5 is retained for saved settings.
+function SC.TabMode()
+	if SC.current_tab == 5 then return nil end
+	return SC.log_modes[SC.current_tab > 5 and SC.current_tab - 1 or SC.current_tab]
 end
 
 function SC.DetectAhMail()
@@ -115,7 +159,8 @@ function SC.ClearData()
 --
 -- Clear all data all modes
 --
-	for player in next,Accountant_SaveData do
+	for player, record in pairs(Accountant_SaveData) do
+	if IsCharacter(record) then
 	for key,value in next,SC.data do
 		if Accountant_SaveData[player]["data"][key] == nil then
 			Accountant_SaveData[player]["data"][key] = {}
@@ -126,6 +171,8 @@ function SC.ClearData()
 		end
 	end
 	end
+	end
+	SC.ScheduleRefresh()
 end
 
 function SC.UtilToonDropDownList (realm)
@@ -135,7 +182,8 @@ function SC.UtilToonDropDownList (realm)
 	local faction = ""
 	local strtmp = ""
 	local toon_table = {}
-	for player in next,Accountant_SaveData do
+	for player, record in pairs(Accountant_SaveData) do
+		if IsCharacter(record) and CharacterRealm(player) then
 		if realm then
 			strtmp = player
 		else
@@ -144,6 +192,7 @@ function SC.UtilToonDropDownList (realm)
 		end
 			table.insert(toon_table, strtmp)
 --DEFAULT_CHAT_FRAME:AddMessage("Acc ToonDropDownList- "..(strtmp or "?").." .. " ..(player or "?"))
+		end
 	end
 	table.sort(toon_table)
 
@@ -167,8 +216,8 @@ function SC.ToonDelete (toon_value)
 				Accountant_SaveData[SC.AllToons[i]] = nil;
 				-- remove the toon from the options dropdown
 				table.remove(SC.AllToons, i)
-				-- just in case, rebuild Accountant
-				SC.OnLoad()
+				SC.CharDropDown_Setup()
+				SC.ScheduleRefresh()
 				DEFAULT_CHAT_FRAME:AddMessage(L["Accountant: Remove of "]
 					..(pop_str or "?").." "..L["complete"])
 			end
@@ -189,6 +238,8 @@ function SC.ToonMerge (from, to)
 --
 -- Merge the data of the selected toons
 --
+	if not IsCharacter(Accountant_SaveData[from]) or not IsCharacter(Accountant_SaveData[to]) then return end
+	SC.RollPeriods()
 	if from == to then
 		DEFAULT_CHAT_FRAME:AddMessage(L["Accountant: Can not merge a character to itself!!"])
 	else
@@ -211,8 +262,9 @@ function SC.ToonMerge (from, to)
 
 		if to == SC.player then
 			-- Reload the data for this toon
-			SC.LoadSavedData()
+			SC.RollPeriods(true)
 		end
+		SC.ScheduleRefresh()
 		DEFAULT_CHAT_FRAME:AddMessage(L["Accountant: Merge Character of "]
 			..(from or "?").." "..L["to"].." "..(to or "?").." "..L["complete"])
 	end
@@ -249,6 +301,7 @@ function SC.Button_ToggleTotal()
 	else
 		Accountant_SaveData[SC.Button_makename()]["options"].showbuttontotal = true;
 	end
+	SC:LDB_Update()
 end
 --[[ AccountantButton.lua end
 ]]
@@ -277,6 +330,57 @@ local acc_main_options = {
 			type = "toggle", width = "full",
 			get = function() return Accountant_SaveData[Accountant.player]["options"].showtotal end,
 			set = function() SC.ShowTotalLDB() end,
+		},
+		confshowbrokerprofit = {
+			name = L["Show profit/loss on broker"],
+			desc = L["Show profit/loss for the selected period on the broker display."],
+			order = 3.1, type = "toggle", width = "full",
+			get = function() return Accountant_SaveData[SC.player].options.showbrokerprofit ~= false end,
+			set = function(_, value)
+				Accountant_SaveData[SC.player].options.showbrokerprofit = value
+				SC:LDB_Update()
+			end,
+		},
+		confbrokergold = {
+			name = L["Gold only on broker"],
+			order = 3.2, type = "toggle", width = "full",
+			get = function() return Accountant_SaveData[SC.player].options.brokergoldonly == true end,
+			set = function(_, value)
+				Accountant_SaveData[SC.player].options.brokergoldonly = value
+				SC:LDB_Update()
+			end,
+		},
+		confcoinicons = {
+			name = L["Use coin icons"],
+			order = 3.3, type = "toggle", width = "full",
+			get = function() return Accountant_SaveData[SC.player].options.coinicons == true end,
+			set = function(_, value)
+				Accountant_SaveData[SC.player].options.coinicons = value
+				if AccountantFrame:IsVisible() then SC.ShowValues() end
+				SC:LDB_Update()
+			end,
+		},
+		confallrealms = {
+			name = L["Show all realms"],
+			desc = L["Include saved characters from every realm, not just connected realms."],
+			order = 3.4, type = "toggle", width = "full",
+			get = function() return SC.ShowAllRealms == true end,
+			set = function(_, value)
+				SC.SetAllRealms(value)
+			end,
+		},
+		conflockwindow = {
+			name = L["Lock window position"],
+			order = 3.5, type = "toggle", width = "full",
+			get = function() return Accountant_SaveData[SC.player].options.lockwindow == true end,
+			set = function(_, value)
+				Accountant_SaveData[SC.player].options.lockwindow = value
+				SC.SaveWindowPosition()
+			end,
+		},
+		confexport = {
+			name = L["Export saved totals"], order = 3.6, type = "execute", width = "full",
+			func = function() SC.ShowExport() end,
 		},
 		confloginmessage =
 		{
@@ -360,13 +464,13 @@ name = L["Minimap Options"],
 			get = function() return Accountant_SaveData[Accountant.player]["options"].showbuttontotalselect end,
 			set = function(_,v)
 				Accountant_SaveData[Accountant.player]["options"].showbuttontotalselect = v
-				for player in next,Accountant_SaveData do
-					Accountant_SaveData[player]["options"].showbuttontotalselect = v;
-					SC:LDB_Update()
+				for _, record in pairs(Accountant_SaveData) do
+					if IsCharacter(record) then record.options.showbuttontotalselect = v end
 				end
+				SC:LDB_Update()
 			end,
 			values = function()
-				return {L["Session"],L["Day"],L["Week"],L["Total"]}
+				return {L["Session"],L["Day"],L["Week"],L["Total"],L["Month"],L["Year"]}
 			end,
 		},
 		toggleminimapbuttonmoney = {
@@ -411,10 +515,9 @@ name = L["Start of Week"],
 			set = function(_,v)
 				Accountant_SaveData[Accountant.player]["options"].weekstart = v
 				DEFAULT_CHAT_FRAME:AddMessage(L["Accountant: Change to week day "]..(v or "?").." "..L["complete"])
-				for player in next,Accountant_SaveData do
-					Accountant_SaveData[player]["options"].weekstart = v;
+				for _, record in pairs(Accountant_SaveData) do
+					if IsCharacter(record) then record.options.weekstart = v end
 				end
-				SC.WeeklyReset()
 				SC.WeekStartReset()
 				end,
 			values = function()
@@ -667,7 +770,7 @@ function SC.InitOptions()
 	AceConfig:RegisterOptionsTable("Accountant Toon Remove", acc_options_toons_remove)
 	AceConfig:RegisterOptionsTable("Accountant Toon Merge", acc_options_toons_merge)
 	AceConfig:RegisterOptionsTable("Accountant Reset", acc_options_reset)
-	AccOptionsFrame = AceConfigDialog:AddToBlizOptions("Accountant Main", L["Accountant"])
+	SC.OptionsFrame = AceConfigDialog:AddToBlizOptions("Accountant Main", L["Accountant"])
 	--AceConfigDialog:AddToBlizOptions("Accountant Main", L["Accountant"], nil)
 	AceConfigDialog:AddToBlizOptions("Accountant Minimap", L["Minimap button"], L["Accountant"])
 --	AceConfigDialog:AddToBlizOptions("Accountant Transparancy", ACCLOC_TRANSPARANCY, L["Accountant"])
@@ -702,6 +805,7 @@ AddonCompartmentFrame:RegisterAddon({
 --[[ Data Broker section begin
 ]]
 
+local brokerCash = 0
 SC.LDBIcon = LibStub("LibDataBroker-1.1", true) and LibStub("LibDBIcon-1.0", true)
 	local AccountantLauncher = LibStub("LibDataBroker-1.1", true):NewDataObject("Accountant", {
 		type = "data source",
@@ -723,44 +827,30 @@ SC.LDBIcon = LibStub("LibDataBroker-1.1", true) and LibStub("LibDBIcon-1.0", tru
 		OnTooltipShow = function(tt) -- tooltip that shows when you hover over the minimap icon
 			local cs = "|cffffffcc"
 			local ce = "|r"
-			if Accountant_SaveData[Accountant.player]["options"].showbuttontotal and Accountant_SaveData[Accountant.player]["options"].showbuttontotalselect == 1 then
-					 tt:AddLine("Accountant ".. SC.Version.." : Session: "..SC.NiceCash(cash, true, true))
-					 tt:AddLine(format(L["%sLeft-Click%s to open the main window"], cs, ce))
-					 tt:AddLine(format(L["%sRight-Click%s to open the config window"], cs, ce))
-					 tt:AddLine(format(L["%sDrag%s to move this button"], cs, ce))
-				 elseif Accountant_SaveData[Accountant.player]["options"].showbuttontotal and Accountant_SaveData[Accountant.player]["options"].showbuttontotalselect == 2 then
-					 tt:AddLine("Accountant ".. SC.Version.." : Day: "..SC.NiceCash(cash, true, true))
-					 tt:AddLine(format(L["%sLeft-Click%s to open the main window"], cs, ce))
-					 tt:AddLine(format(L["%sRight-Click%s to open the config window"], cs, ce))
-					 tt:AddLine(format(L["%sDrag%s to move this button"], cs, ce))
-				 elseif Accountant_SaveData[Accountant.player]["options"].showbuttontotal and Accountant_SaveData[Accountant.player]["options"].showbuttontotalselect == 3 then
-					 tt:AddLine("Accountant ".. SC.Version.." : Week: "..SC.NiceCash(cash, true, true))
-					 tt:AddLine(format(L["%sLeft-Click%s to open the main window"], cs, ce))
-					 tt:AddLine(format(L["%sRight-Click%s to open the config window"], cs, ce))
-					 tt:AddLine(format(L["%sDrag%s to move this button"], cs, ce))
-				 elseif Accountant_SaveData[Accountant.player]["options"].showbuttontotal and Accountant_SaveData[Accountant.player]["options"].showbuttontotalselect == 4 then
-					 total = SC.GetCashForToons()
-					 tt:AddLine("Accountant ".. SC.Version.." : Total: "..SC.NiceCash(cash, true, true))
-					 tt:AddLine(format(L["%sLeft-Click%s to open the main window"], cs, ce))
-					 tt:AddLine(format(L["%sRight-Click%s to open the config window"], cs, ce))
-					 tt:AddLine(format(L["%sDrag%s to move this button"], cs, ce))
-				 else
-						tt:AddLine("Accountant " .. SC.Version)
-						tt:AddLine(format(L["%sLeft-Click%s to open the main window"], cs, ce))
-						tt:AddLine(format(L["%sRight-Click%s to open the config window"], cs, ce))
-						tt:AddLine(format(L["%sDrag%s to move this button"], cs, ce))
+			local options = Accountant_SaveData and Accountant_SaveData[SC.player] and Accountant_SaveData[SC.player].options
+			if options and options.showbuttontotal then
+				local mode = SC.log_modes[options.showbuttontotalselect] or "Session"
+				tt:AddLine("Accountant "..SC.Version.." : "..L[mode]..": "..SC.NiceCash(brokerCash, true, true, true))
+			else
+				tt:AddLine("Accountant "..SC.Version)
 			end
+			tt:AddLine(format(L["%sLeft-Click%s to open the main window"], cs, ce))
+			tt:AddLine(format(L["%sRight-Click%s to open the config window"], cs, ce))
+			tt:AddLine(format(L["%sDrag%s to move this button"], cs, ce))
 		end,
 	})
 
 		function SC.LeftButton_OnClick()
-			if AccountantFrame:IsVisible() then
-				HideUIPanel(AccountantFrame);
+			if not SC.got_name or not SC.data then return end
+			if AccountantFrame:IsShown() then
+				AccountantFrame:Hide()
 			else
-				ShowUIPanel(AccountantFrame);
-				SC.WeeklyReset()
+				AccountantFrame:Show()
 			end
 		end
+
+		BINDING_HEADER_ACCOUNTANT = L["Accountant"]
+		BINDING_NAME_ACCOUNTANTTOG = L["Toggle Accountant"]
 
 		function SC:OnInitialize()
 			SC.db = LibStub("AceDB-3.0"):New("Accountant_MinimapDB", {
@@ -776,93 +866,43 @@ SC.LDBIcon = LibStub("LibDataBroker-1.1", true) and LibStub("LibDBIcon-1.0", tru
 		SC:RegisterChatCommand("accountant", "AccountantMinimapToggle")
 	end
 
-	function SC:AccountantMinimapToggle()
-		if AccountantFrame:IsVisible() then
-			HideUIPanel(AccountantFrame);
-		else
-			ShowUIPanel(AccountantFrame);
-		end
+	function SC:AccountantMinimapToggle(msg)
+		if msg == "export" then SC.ShowExport() else SC.LeftButton_OnClick() end
 	end
 
 function SC:LDB_Update()
---
--- Update the Accountant Data Broker 'button'
---
-	local TotalIn = 0
-	local TotalOut = 0
-	local mode = "<nyl>"
-	local total = 0
-	local total_str = ""
-
-	local showbuttonTotalIn = 0
-	local showbuttonTotalOut = 0
-	local showbuttonmode = "<nyl>"
-	local showbuttontotal = 0
-	local showbuttontotal_str = ""
-
-	if SC.current_tab ~= 5 then
-		TotalIn, TotalOut =
-			SC.GetDetailForToons(SC.log_modes[SC.current_tab], false)
-		cash = TotalIn-TotalOut
-		mode = SC.log_modes_short[SC.current_tab]
-		total = SC.GetCashForToons()
-	else
-		cash = SC.GetCashForAllToons(false)
-		mode = L["All Chars"]
+	if not SC.data or not Accountant_SaveData or not Accountant_SaveData[SC.player] then return end
+	SC.RollPeriods()
+	local options = Accountant_SaveData[SC.player].options
+	local modeIndex = options.showbuttontotalselect or 1
+	local mode = SC.log_modes[modeIndex] or "Session"
+	local allCharacters = SC.current_tab == 5
+	local parts = {}
+	if options.showtotal then
+		local total = allCharacters and SC.GetCashForAllToons(false) or SC.GetCashForToons()
+		table.insert(parts, (SC.NiceCash(total, true, true, true)))
 	end
-
-	if Accountant_SaveData[Accountant.player]["options"].showbuttontotalselect == 1 then
-		showbuttonTotalIn, showbuttonTotalOut =
-			SC.GetDetailForToons(SC.log_modes[1], false)
-		cash = showbuttonTotalIn-showbuttonTotalOut
-		showbuttonmode = SC.log_modes_short[1]
-		showbuttontotal = SC.GetCashForToons()
-
-	elseif Accountant_SaveData[Accountant.player]["options"].showbuttontotalselect == 2 then
-		showbuttonTotalIn, showbuttonTotalOut =
-			SC.GetDetailForToons(SC.log_modes[2], false)
-		cash = showbuttonTotalIn-showbuttonTotalOut
-		showbuttonmode = SC.log_modes_short[2]
-		showbuttontotal = SC.GetCashForToons()
-
-	elseif Accountant_SaveData[Accountant.player]["options"].showbuttontotalselect == 3 then
-		showbuttonTotalIn, showbuttonTotalOut =
-			SC.GetDetailForToons(SC.log_modes[3], false)
-		cash = showbuttonTotalIn-showbuttonTotalOut
-		showbuttonmode = SC.log_modes_short[3]
-		showbuttontotal = SC.GetCashForToons()
-
-	elseif Accountant_SaveData[Accountant.player]["options"].showbuttontotalselect == 4 then
-		showbuttonTotalIn, showbuttonTotalOut =
-			SC.GetDetailForToons(SC.log_modes[4], false)
-		cash = showbuttonTotalIn-showbuttonTotalOut
-		showbuttonmode = SC.log_modes_short[4]
-		showbuttontotal = SC.GetCashForToons()
+	if options.showbrokerprofit ~= false or options.showbuttontotal then
+		local totalIn, totalOut = SC.GetDetailForToons(mode, false, allCharacters)
+		brokerCash = totalIn - totalOut
 	end
-
-	if Accountant_SaveData[SC.Button_makename()]["options"].showtotal then
-		total_str = SC.NiceCash(total, true, true).." : "
+	if options.showbrokerprofit ~= false then
+		table.insert(parts, "|cFFF5B800"..(SC.log_modes_short[modeIndex] or SC.log_modes_short[1])
+			..FONT_COLOR_CODE_CLOSE.." "..SC.NiceCash(brokerCash, true, true, true))
 	end
+	AccountantLauncher.text = #parts > 0 and table.concat(parts, " : ") or L["Accountant"]
+end
 
-	AccountantLauncher.text =
-		total_str -- rely on the text setup for spacing
-		.."|cFFF5B800"..mode..FONT_COLOR_CODE_CLOSE
-		.." "..SC.NiceCash(cash, true, true)
---[[
-	if mode == SC.log_modes_short[1] then
-		SC.LDB_frame.obj.icon = SC.artwork_path.."copper.tga"
-	elseif mode == SC.log_modes_short[2] then
-		SC.LDB_frame.obj.icon = SC.artwork_path.."silver.tga"
-	elseif mode == SC.log_modes_short[3] then
-		SC.LDB_frame.obj.icon = SC.artwork_path.."gold.tga"
-	else
-		SC.LDB_frame.obj.icon = SC.artwork_path.."AccountantButton.blp"
-	end
-	SC.Print(
-		"icon: '"..SC.LDB_frame.obj.icon.."'"
-		)
---SC.log_modes_short = {"Sess","Day","Week","Tot"};
---]]
+-- A single refresh is sufficient for a burst of events, whether the window is visible or not.
+function SC.ScheduleRefresh()
+	if refreshPending then return end
+	refreshPending = true
+	C_Timer.After(0.1, function()
+		refreshPending = false
+		if not SC.got_name or not SC.data then return end
+		if AccountantFrame:IsVisible() then SC.ShowValues() end
+		SC:LDB_Update()
+	end)
 end
 
 function SC.LDB_OnTooltipShow(tooltip)
@@ -899,48 +939,14 @@ function SC.LDB_OnTooltipShow(tooltip)
 end
 
 function SC.LDB_GetTooltipDetail(tooltip)
---
--- get the detail of user selected toons for the requested mode
---
-	local TotalRowIn
-	local TotalRowOut
-	local TotalIn = 0
-	local TotalOut = 0
-	local mode = ""
-	local tt_str = ""
-	local tmpstr = ""
-
-	if SC.current_tab == 5 then
-		return;
+	local mode = SC.TabMode()
+	if not mode then return end
+	local _, _, rows = SC.GetDetailForToons(mode, false)
+	for key in pairs(SC.data) do
+		local row = rows[key]
+		tooltip:AddDoubleLine("|cFFF5B800"..SC.data[key].Title..FONT_COLOR_CODE_CLOSE,
+			SC.NiceCash(row.In - row.Out, true, true))
 	end
-    mode = SC.log_modes[SC.current_tab];
-
-    for key,value in next,SC.data do
-        TotalRowIn = 0;
-        TotalRowOut = 0;
-
-        for player in next,Accountant_SaveData do
-            -- Find the one player or all players of the faction(s) requested
-            local faction = Accountant_SaveData[player]["options"]["faction"]
-			if (MatchRealm(player, SC.Realm) ~= nil)
-				and (( (faction == L["Alliance"])
-                     and (SC.ShowAlliance == true) )
-                or ( (faction == L["Horde"])
-                     and (SC.ShowHorde == true) ))
-				and ( SC.show_toons == player
-                  or SC.show_toons == SC.AllDropdown ) then
-
-				TotalRowIn = TotalRowIn + Accountant_SaveData[player]["data"][key][mode].In;
-				TotalRowOut = TotalRowOut + Accountant_SaveData[player]["data"][key][mode].Out;
-            end
-        end
-
-        tmpstr = key
-
-		tt_str = "|cFFF5B800"..tmpstr..FONT_COLOR_CODE_CLOSE
-		tmpstr = SC.NiceCash((TotalRowIn - TotalRowOut), true, true)
-        tooltip:AddDoubleLine(tt_str,tmpstr);
-    end
 end
 
 --[[ Data Broker section end
@@ -968,11 +974,12 @@ function SC.RegisterEvents(self)
 
 	self:RegisterEvent("TRADE_SHOW");
 	self:RegisterEvent("TRADE_CLOSED");
+	self:RegisterEvent("TRADE_ACCEPT_UPDATE");
+	self:RegisterEvent("TRADE_REQUEST_CANCEL");
 
 	self:RegisterEvent("MAIL_SHOW");
 	self:RegisterEvent("MAIL_INBOX_UPDATE");
 	self:RegisterEvent("MAIL_CLOSED");
-	self:RegisterEvent("PLAYER_INTERACTION_MANAGER_FRAME_HIDE");
 --	self:RegisterEvent("MAIL_SEND_INFO_UPDATE");
 --	self:RegisterEvent("MAIL_SEND_SUCCESS");
 
@@ -996,7 +1003,6 @@ function SC.RegisterEvents(self)
 	self:RegisterEvent("PLAYER_ENTERING_WORLD");
 	self:RegisterEvent("PLAYER_LEAVING_WORLD");
 
-	self:RegisterEvent("UPDATE_INVENTORY_ALERTS");
 	self:RegisterEvent("UPDATE_INVENTORY_DURABILITY");
 
 	--self:RegisterEvent("RESPEC_AZERITE_EMPOWERED_ITEM_OPENED"); --added to track reforging cost
@@ -1016,7 +1022,20 @@ function SC.RegisterEvents(self)
 
 	self:RegisterEvent("BANKFRAME_CLOSED");
 	self:RegisterEvent("BANKFRAME_OPENED");
-	self:RegisterEvent('PLAYERBANKSLOTS_CHANGED'); 
+	self:RegisterEvent('PLAYERBANKSLOTS_CHANGED');
+
+	if type(RepairAllItems) == "function" then
+		hooksecurefunc("RepairAllItems", function()
+			if not SC.got_name or not SC.could_repair then return end
+			local cost = tonumber((GetRepairAllCost())) or 0
+			-- Some clients update the quote before a post-hook runs.
+			cost = cost > 0 and cost or SC.repair_cost
+			if cost and cost > 0 then
+				repairExpected, repairExpires = cost, GetTime() + 2
+				repairCandidate, confirmedRepair = nil, nil
+			end
+		end)
+	end
 
 end
 
@@ -1029,6 +1048,9 @@ function SC.SetLabels()
 --
 	-- For those that add / delete toons, clear the all rows.
 	for i = 1, SC.MaxRows, 1 do
+		local row = getglobal("AccountantFrameRow"..i)
+		row.characterKey = nil
+		row:EnableMouse(false)
 		getglobal("AccountantFrameRow"..i.."Title"):SetText("");
 		getglobal("AccountantFrameRow"..i.."In"):SetText("");
 		getglobal("AccountantFrameRow"..i.."Out"):SetText("");
@@ -1046,6 +1068,19 @@ function SC.SetLabels()
 	AccountantFrameAllianceToggleButton:SetChecked(Accountant_SaveData[Accountant.player]["options"].showAlliance);
 	AccountantFrameHordeToggleButtonText:SetText(L["Horde"]);
 	AccountantFrameHordeToggleButton:SetChecked(Accountant_SaveData[Accountant.player]["options"].showHorde);
+	AccountantFrameAllRealmsToggleButtonText:SetText(L["All Realms"])
+	AccountantFrameAllRealmsToggleButton:SetChecked(SC.ShowAllRealms)
+	local titleWidth = SC.current_tab == 5 and 165 or 100
+	local amountWidth = SC.current_tab == 5 and 125 or 150
+	local dateWidth = SC.current_tab == 5 and 110 or 150
+	AccountantFrameSource:SetWidth(titleWidth)
+	AccountantFrameIn:SetWidth(amountWidth)
+	AccountantFrameOut:SetWidth(dateWidth)
+	for i = 1, SC.MaxRows do
+		getglobal("AccountantFrameRow"..i.."Title"):SetWidth(titleWidth)
+		getglobal("AccountantFrameRow"..i.."In"):SetWidth(amountWidth)
+		getglobal("AccountantFrameRow"..i.."Out"):SetWidth(dateWidth)
+	end
 
 	-- Set the header
 	local header = getglobal("AccountantFrameTitleText");
@@ -1054,6 +1089,9 @@ function SC.SetLabels()
 	end
 
 	if SC.current_tab == 5 then
+		AccountantFrameCharacterPrevious:Show()
+		AccountantFrameCharacterNext:Show()
+		AccountantFrameCharacterPage:Show()
 		AccountantFrameSource:SetText(L["Character"]);
 		AccountantFrameIn:SetText(L["Money"]);
 		AccountantFrameOut:SetText(L["Updated"]);
@@ -1074,18 +1112,15 @@ function SC.SetLabels()
 		--AccountantScrollFrame:Show()
 		return;
 	end
+	AccountantFrameCharacterPrevious:Hide()
+	AccountantFrameCharacterNext:Hide()
+	AccountantFrameCharacterPage:Hide()
 	Accountant_CharDropDown:Show()
 	--AccountantScrollFrame:Hide()
 
 	AccountantFrameCacheBox:Show()
 	AccountantFrameCacheAmount:Show()
 
-	if SC.show_toons == L["All Chars"] then
-		strtmp = L["All Chars"]
-	else
-		local str_pos = strfind(SC.show_toons, SC.DIVIDER)
-		strtmp = strsub(SC.show_toons, str_pos+1) -- remove the realm and dash
-	end
 	AccountantFrameMoneyTotal:SetText(L["Total Gold "]..":");
 	--AccountantFrameMoneyTotal:SetText("Total ".."("..id.."):");
 
@@ -1113,6 +1148,7 @@ function SC.OnLoad()
 	SC.Realm = GetRealmName():gsub('-',"");
 	SC.Char = UnitName("player");
 	SC.Faction = UnitFactionGroup("player")
+	SC.RefreshConnectedRealms()
 	SC.player = SC.Realm..SC.DIVIDER..SC.Char;
 	SC.AllDropdown = L["All Chars"]
 
@@ -1124,6 +1160,12 @@ function SC.OnLoad()
 	-- Setup
 	SC.LoadSavedData();
 	SC.SetLabels();
+	local position = Accountant_SaveData[SC.player].options.windowposition
+	if type(position) == "table" and position.point and position.relativePoint
+		and type(position.x) == "number" and type(position.y) == "number" then
+		AccountantFrame:ClearAllPoints()
+		AccountantFrame:SetPoint(position.point, UIParent, position.relativePoint, position.x, position.y)
+	end
 
 	-- Current Cash
 	SC.current_money = GetMoney();
@@ -1160,8 +1202,10 @@ function SC.OnLoad()
 	AccountantFrameTab3:SetText(L["Week"]);
 	AccountantFrameTab4:SetText(L["Total"]);
 	AccountantFrameTab5:SetText(L["All Chars"]);
-	PanelTemplates_SetNumTabs(AccountantFrame, 5);
-	PanelTemplates_SetTab(AccountantFrame, AccountantFrameTab1);
+	AccountantFrameTab6:SetText(L["Month"]);
+	AccountantFrameTab7:SetText(L["Year"]);
+	PanelTemplates_SetNumTabs(AccountantFrame, 7);
+	PanelTemplates_SetTab(AccountantFrame, SC.current_tab);
 	PanelTemplates_UpdateTabs(AccountantFrame);
 
 	AccountantFrameCacheBox:SetText("Cache Box"..":") --;ACCLOC_NET..":");
@@ -1205,289 +1249,124 @@ function SC.LoadSavedData() -- Load the account data of the character that is be
 		end
 	end
 
-	-- If the data structure used does not exist, this is the first time Accountant
-	-- has been run on this machine
-	if(Accountant_SaveData == nil) then
-		Accountant_SaveData = {};
+	Accountant_SaveData = Accountant_SaveData or {}
+	local record = Accountant_SaveData[SC.player]
+	first_time = not IsCharacter(record)
+	if type(record) ~= "table" then
+		record = {}
+		Accountant_SaveData[SC.player] = record
 	end
-
-	-- If the player does not exist, this is the first time
-	-- the player has been logged in on this machine.
-	if (Accountant_SaveData[Accountant.player] == nil ) then
-		first_time = true
-		cdate = date();
-    cdate = string.sub(cdate,0,8);
-		cweek = "";
-		Accountant_SaveData[Accountant.player] = {options
-			={showbutton=true,
-			  showbuttontotal=false,
-        showbuttontotalselect=1,
-				buttonpos=0,
-				version=SC.Version,
-				date=cdate,
-				weekdate=cweek,
-				weekstart=1,
-				date_format=2,
-				totalcash=0,
-				cachebox=0,
-				showtotal=nil,
-				hidelogin=false,
-				dateformat=2,
-				},
-			data={},
-			current_tab=1,
-			show_toons = L["All Chars"],
-			};
-
-		-- Quel's mod: make sure introduction of a new character gets the same weekstart as
-		-- existing chars, otherwise it will prematurely wipe out the weekly totals.
-		for player in next,Accountant_SaveData do
-			-- Quel's mod: only consider chars on the same server
-			if (MatchRealm(player, SC.Realm) ~= nil) then
-				if (Accountant_SaveData[player]["options"]["weekstart"] ~= nil) then
-					--DEFAULT_CHAT_FRAME:AddMessage("Accountant Debug: Adding a new account for new character, "..Accountant.player..", weekstart = "..Accountant_SaveData[player]["options"]["weekstart"]);
-					Accountant_SaveData[Accountant.player]["options"]["weekstart"]
-					= Accountant_SaveData[player]["options"]["weekstart"];
-				end
-				if (Accountant_SaveData[player]["options"]["dateweek"] ~= nil) then
-					--DEFAULT_CHAT_FRAME:AddMessage("Accountant Debug: Adding a new account for new character, "..Accountant.player..", dateweek = "..Accountant_SaveData[player]["options"]["dateweek"]);
-					Accountant_SaveData[Accountant.player]["options"]["dateweek"]
-					= Accountant_SaveData[player]["options"]["dateweek"];
-				end
-			end
-		end
-  --		SC.Print(ACCLOC_NEWPROFILE.." "..Accountant.player);
-	else
-  --		SC.Print(ACCLOC_LOADPROFILE.." "..Accountant.player);
-	end
-
-	-- If the faction does not exist, this is the first time the version 3.1
-	-- has been run on this machine
-	if (Accountant_SaveData[SC.Button_makename()]["options"].showAlliance == nil) then
-		Accountant_SaveData[SC.Button_makename()]["options"].showAlliance = true;
-	end
-	if (Accountant_SaveData[SC.Button_makename()]["options"].showHorde == nil) then
-		Accountant_SaveData[SC.Button_makename()]["options"].showHorde = true;
-		SC.ShowHorde = true
-	end
-
-	SC.ShowAlliance = Accountant_SaveData[SC.Button_makename()]["options"].showAlliance
-	SC.ShowHorde = Accountant_SaveData[SC.Button_makename()]["options"].showHorde
-
-	local order = 1;
-	for key,value in next,SC.data do
-		if Accountant_SaveData[Accountant.player]["data"][key] == nil then
-			Accountant_SaveData[Accountant.player]["data"][key] = {}
-		end
-		for modekey,mode in next,SC.log_modes do
-			if Accountant_SaveData[Accountant.player]["data"][key][mode] == nil then
-				Accountant_SaveData[Accountant.player]["data"][key][mode] = {In=0,Out=0};
-			end
-			SC.data[key][mode].In  = Accountant_SaveData[Accountant.player]["data"][key][mode].In;
-			SC.data[key][mode].Out = Accountant_SaveData[Accountant.player]["data"][key][mode].Out;
-		end
-		SC.data[key]["Session"].In = 0;
-		SC.data[key]["Session"].Out = 0;
-
-		-- Old Version Conversion
-		if Accountant_SaveData[Accountant.player]["data"][key].TotalIn ~= nil then
-			Accountant_SaveData[Accountant.player]["data"][key]["Total"].In
-			= Accountant_SaveData[Accountant.player]["data"][key].TotalIn;
-			SC.data[key]["Total"].In = Accountant_SaveData[Accountant.player]["data"][key].TotalIn;
-			Accountant_SaveData[Accountant.player]["data"][key].TotalIn = nil;
-		end
-		if Accountant_SaveData[Accountant.player]["data"][key].TotalOut ~= nil then
-			Accountant_SaveData[Accountant.player]["data"][key]["Total"].Out
-			= Accountant_SaveData[Accountant.player]["data"][key].TotalOut;
-			SC.data[key]["Total"].Out = Accountant_SaveData[Accountant.player]["data"][key].TotalOut;
-			Accountant_SaveData[Accountant.player]["data"][key].TotalOut = nil;
-		end
-		if Accountant_SaveData[key] ~= nil then
-			Accountant_SaveData[key] = nil;
-		end
-		-- End OVC
-		SC.data[key].order = order;
-		order = order + 1;
-
-		-- Quel's modifications to track income/expense across all characters relies on the savedata structure,
-		-- so we have to reset the session totals for all players each time we log in, only for chars on this server.
-		-- Thanks to ShammyLewa for upgrading this bit of code
-		for player in next,Accountant_SaveData do
-			if MatchRealm(player, SC.Realm) then
-				--SC.Print("Blanking session data for: "..player..", "..key);
-				if Accountant_SaveData[player]["data"][key] then
-					Accountant_SaveData[player]["data"][key]["Session"] = { In = 0, Out = 0 }
-				else
-					Accountant_SaveData[player]["data"][key] = { Session = { In = 0, Out = 0 }, Total = { In = 0, Out = 0 }, Day = { In = 0, Out = 0 }, Week = { In = 0, Out = 0 } }
-				end
-			end
-		end
-
-	end
-
-	local old_gold = Accountant_SaveData[Accountant.player]["options"].totalcash
-	if first_time then
-		-- do not collect 'old' gold otherwise it will be counted twice...
-	else
-		SC.UpdateOther(old_gold, GetMoney())
-	end
-	Accountant_SaveData[Accountant.player]["options"].version = SC.Version;
-	Accountant_SaveData[Accountant.player]["options"].totalcash = GetMoney();
-
-	-- Always set the player's faction.
-	-- They could have deleted a character and remade it.
-	Accountant_SaveData[Accountant.player]["options"]["faction"] = SC.Faction
-  --DEFAULT_CHAT_FRAME:AddMessage("Acc faction: "..
-  --Accountant_SaveData[Accountant.player]["options"]["faction"])
-   if Accountant_SaveData[Accountant.player]["options"]["current_tab"] == nil then
-	  Accountant_SaveData[Accountant.player]["options"]["current_tab"] = 1
-   end
-   SC.current_tab = Accountant_SaveData[Accountant.player]["options"]["current_tab"]
-   if Accountant_SaveData[Accountant.player]["options"]["show_toons"] == nil then
-     Accountant_SaveData[Accountant.player]["options"]["show_toons"] = L["All Chars"]
-   end
-   SC.show_toons = Accountant_SaveData[Accountant.player]["options"]["show_toons"]
-
-	if Accountant_SaveData[Accountant.player]["options"]["weekstart"] == nil then
-		Accountant_SaveData[Accountant.player]["options"]["weekstart"] = 1;
-		-- Quel's mod: make sure introdudction of a new character gets the same cdate as
-		-- existing chars on this realm, otherwise it will prematurely wipe out the daily totals
-		for player in next,Accountant_SaveData do
-			if (MatchRealm(player, SC.Realm) ~= nil) then
-				if (Accountant_SaveData[player]["options"]["weekstart"] ~= nil) then
-  --					SC.Print2("Setting weekstart for "..AccountantPlayer.." to match "..player.." value: "..Accountant_SaveData[player]["options"]["weekstart"]);
-					Accountant_SaveData[Accountant.player]["options"]["weekstart"]
-					= Accountant_SaveData[player]["options"]["weekstart"];
-				end
+	if type(record.options) ~= "table" then record.options = {} end
+	if type(record.data) ~= "table" then record.data = {} end
+	local options = record.options
+	local old_gold = tonumber(options.totalcash)
+	local oldMonth, oldYear = options.monthdate, options.yeardate
+	local defaults = {
+		showbutton = true, showbuttontotal = false, showbuttontotalselect = 1,
+		buttonpos = 0, weekstart = 1, date_format = 2, dateformat = 2,
+		totalcash = 0, cachebox = 0, hidelogin = false,
+		showAlliance = true, showHorde = true, current_tab = 1,
+		show_toons = SC.AllDropdown, showallrealms = false,
+	}
+	if not options.weekstart then
+		for _, other in pairs(Accountant_SaveData) do
+			if IsCharacter(other) and other.options.weekstart then
+				options.weekstart = other.options.weekstart
+				break
 			end
 		end
 	end
-	if Accountant_SaveData[Accountant.player]["options"]["dateweek"] == nil then
-	   Accountant_SaveData[Accountant.player]["options"]["dateweek"] = SC.WeekStart();
-		-- Quel's mod: make sure introdudction of a new character gets the same cdate as
-		-- existing chars on this server, otherwise it will prematurely wipe out the daily totals.
-		for player in next,Accountant_SaveData do
-			if (MatchRealm(player, SC.Realm) ~= nil) then
-				if (Accountant_SaveData[player]["options"]["dateweek"] ~= nil) then
-  --					SC.Print2("Setting dateweek for "..Accountant.player.." to match "..player.." value: "..Accountant_SaveData[player]["options"]["dateweek"]);
-					Accountant_SaveData[Accountant.player]["options"]["dateweek"]
-					= Accountant_SaveData[player]["options"]["dateweek"];
-				end
-			end
-		end
+	for key, value in pairs(defaults) do
+		if options[key] == nil then options[key] = value end
 	end
-	if Accountant_SaveData[Accountant.player]["options"]["date"] == nil then
-		cdate = date();
-		cdate = string.sub(cdate,0,8);
-		Accountant_SaveData[Accountant.player]["options"]["date"] = cdate;
+	options.version = SC.Version
+	options.faction = SC.Faction
+	SC.ShowAlliance, SC.ShowHorde = options.showAlliance, options.showHorde
+	SC.ShowAllRealms = options.showallrealms
+	SC.current_tab = tonumber(options.current_tab) or 1
+	if SC.current_tab < 1 or SC.current_tab > 7 or SC.current_tab % 1 ~= 0 then SC.current_tab = 1 end
+	SC.show_toons = options.show_toons
+	SC.characterPage = 1
 
-		-- Quel's mod: make sure introdudction of a new character gets the same cdate as
-		-- existing chars on this server, otherwise it will prematurely wipe out the daily totals.
-		for player in next,Accountant_SaveData do
-			if (MatchRealm(player, SC.Realm) ~= nil) then
-				if (Accountant_SaveData[player]["options"]["date"] ~= nil) then
-  --					SC.Print2("Setting date for "..AccountantPlayer.." to match "..player.." value: "..Accountant_SaveData[player]["options"]["date"]);
-					Accountant_SaveData[Accountant.player]["options"]["date"]
-					= Accountant_SaveData[player]["options"]["date"];
-				end
-			end
-		end
+	-- Upgrade every saved character, including characters that have not logged in recently.
+	-- Only existing period totals are carried forward; no invented historical month/year data.
+	SC.RollPeriods(true, lastPeriodDay == nil)
+	if not first_time and old_gold then
+		SC.UpdateOther(old_gold, GetMoney(), oldMonth == options.monthdate, oldYear == options.yeardate)
 	end
-
-	-- Quel's mod: the following code to check for a new day/week was originally in OnShow(), which had
-	-- a serious flaw. If you collected money on the first day of the week, then opened Accountant, the
-	-- OnShow function would see a new week, blank the weekly values, then show zeros (losing the income
-	-- or expenses). The session totals remained correct since they weren't reset. I moved all initialization
-	-- code here.
-
-	-- Check to see if the day has rolled over
-	cdate = date();
-	cdate = string.sub(cdate,0,8);
-	if Accountant_SaveData[Accountant.player]["options"]["date"] ~= cdate then -- Its a new day! clear out the day tab
-		--SC.Print2("Found a new day!");
-		for mode,value in next,SC.data do
-			SC.data[mode]["Day"].In = 0;
-			SC.data[mode]["Day"].Out = 0;
-
-			-- Quel's mod: have to clear data for all chars on this server when it rolls over and update
-			-- their date to match.
-			for player in next,Accountant_SaveData do
-				if (MatchRealm(player, SC.Realm) ~= nil) then
-          --SC.Print2("	Setting Accountant_SaveData["..player.."][data]["..mode.."][date] = "..cdate);
-					Accountant_SaveData[player]["data"][mode]["Day"].In = 0;
-					Accountant_SaveData[player]["data"][mode]["Day"].Out = 0;
-					Accountant_SaveData[player]["options"]["date"] = cdate;
-				end
-			end
-		end
+	options.totalcash = GetMoney()
+	options.lastseen = options.date
+	SC.ToonDropDownList()
+	if SC.show_toons ~= SC.AllDropdown and not SC.CharacterVisible(SC.show_toons, Accountant_SaveData[SC.show_toons], false) then
+		SC.show_toons = SC.AllDropdown
 	end
-
-
-		if Accountant_SaveData[Accountant.player]["options"]["weekreset"] == nil then
-			Accountant_SaveData[Accountant.player]["options"]["weekreset"] = 0
-			--DEFAULT_CHAT_FRAME:AddMessage("Accountant Debug: Setting value for weekreset"..Accountant_SaveData[Accountant.player]["options"]["weekreset"])
-		 for player in next,Accountant_SaveData do
-			 if (MatchRealm(player, SC.Realm) ~= nil) then
-				 if (Accountant_SaveData[player]["options"]["weekreset"] == nil) then
-
-					 Accountant_SaveData[Accountant.player]["options"]["weekreset"]
-					 = Accountant_SaveData[player]["options"]["weekreset"];
-				 end
-			 end
-		 end
-	 end
-
-	-- Check to see if the week has rolled over
-  SC.WeeklyReset()
-	-- Create the list of characters to show in the drop down.
-	SC.ToonDropDownList ()
 end
 
---Resetting Week tab when changing day
+-- Roll over each character using its own saved period markers, never another character's.
+-- The day guard avoids iterating all saved characters on every PLAYER_MONEY event.
+function SC.RollPeriods(force, resetSession)
+	local todayKey = date("%Y-%m-%d")
+	if not force and lastPeriodDay == todayKey then return end
+	lastPeriodDay = todayKey
+	local today = date("%m/%d/%y") -- legacy SavedVariables date format
+	local month, year = date("%Y-%m"), date("%Y")
+	local weekStarts = {}
+	for player, record in pairs(Accountant_SaveData) do
+		if IsCharacter(record) then
+			local options = record.options
+			if options.lastseen == nil then options.lastseen = options.date or "" end
+			local weekstart = tonumber(options.weekstart) or 1
+			if weekstart < 1 or weekstart > 7 or weekstart % 1 ~= 0 then weekstart = 1 end
+			options.weekstart = weekstart
+			weekStarts[weekstart] = weekStarts[weekstart] or SC.WeekStart(weekstart)
+			local week = weekStarts[weekstart]
+			local resetDay = options.date ~= nil and options.date ~= today
+			local resetWeek = options.dateweek ~= nil and options.dateweek ~= week
+			local resetMonth = options.monthdate ~= month
+			local resetYear = options.yeardate ~= year
+			for key, category in pairs(SC.data) do
+				local saved = record.data[key] or {}
+				record.data[key] = saved
+				for _, mode in ipairs(SC.log_modes) do
+					saved[mode] = saved[mode] or {In = 0, Out = 0}
+					saved[mode].In = tonumber(saved[mode].In) or 0
+					saved[mode].Out = tonumber(saved[mode].Out) or 0
+				end
+				if saved.TotalIn ~= nil then saved.Total.In = tonumber(saved.TotalIn) or 0; saved.TotalIn = nil end
+				if saved.TotalOut ~= nil then saved.Total.Out = tonumber(saved.TotalOut) or 0; saved.TotalOut = nil end
+				if resetSession then saved.Session = {In = 0, Out = 0} end
+				if resetDay then saved.Day = {In = 0, Out = 0} end
+				if resetWeek then saved.Week = {In = 0, Out = 0} end
+				if resetMonth then saved.Month = {In = 0, Out = 0} end
+				if resetYear then saved.Year = {In = 0, Out = 0} end
+				if player == SC.player then
+					for _, mode in ipairs(SC.log_modes) do
+						category[mode] = {In = saved[mode].In, Out = saved[mode].Out}
+					end
+				end
+			end
+			options.date, options.dateweek, options.monthdate, options.yeardate = today, week, month, year
+			options.periodtrackingstart = options.periodtrackingstart or todayKey
+		end
+	end
+end
+
 function SC.WeekStartReset()
-		for mode,value in next,SC.data do
-			SC.data[mode]["Week"] = {In = 0, Out = 0};
-
-			for player in next,Accountant_SaveData do
-				if (MatchRealm(player, SC.Realm) ~= nil) then
-					Accountant_SaveData[player]["data"][mode]["Week"] = {In = 0, Out = 0};
-					Accountant_SaveData[player]["options"]["dateweek"] = SC.WeekStart();
-			  end
-		  end
-	  end
-		SC:LDB_Update()
-end
-
--- Check to see if the week has rolled over
-function SC.WeeklyReset()
-	if (date("*t").wday == Accountant_SaveData[Accountant.player]["options"]["weekstart"] and Accountant_SaveData[Accountant.player]["options"]["weekreset"] == 0) then
-		--DEFAULT_CHAT_FRAME:AddMessage("Debug: Accountant Found New WEEK!");
-		Accountant_SaveData[Accountant.player]["options"]["weekreset"] = 1;
-			-- Its a new week! clear out the week tab
-		for mode,value in next,SC.data do
-			SC.data[mode]["Week"] = {In = 0, Out = 0};
-
-			-- Quel's mod: have to clear data for all chars on this server when it rolls over and update
-			-- their date to match.
-			for player in next,Accountant_SaveData do
-				if (MatchRealm(player, SC.Realm) ~= nil) then
-					Accountant_SaveData[player]["data"][mode]["Week"] = {In = 0, Out = 0};
-					Accountant_SaveData[player]["options"]["dateweek"] = SC.WeekStart();
-					Accountant_SaveData[player]["options"]["weekreset"] = 1;
-				end
+	for _, record in pairs(Accountant_SaveData) do
+		if IsCharacter(record) then
+			for key in pairs(SC.data) do
+				record.data[key].Week = {In = 0, Out = 0}
 			end
-		end
-		elseif (date("*t").wday ~= Accountant_SaveData[Accountant.player]["options"]["weekstart"] and Accountant_SaveData[Accountant.player]["options"]["weekreset"] == 1) then
-			--DEFAULT_CHAT_FRAME:AddMessage("Debug: Accountant reseting weekreset to 0");
-			Accountant_SaveData[Accountant.player]["options"]["weekreset"] = 0;
-
-		 for player in next,Accountant_SaveData do
-			if (MatchRealm(player, SC.Realm) ~= nil) then
-				Accountant_SaveData[player]["options"]["dateweek"] = SC.WeekStart();
-				Accountant_SaveData[player]["options"]["weekreset"] = 0;
-			end
+			record.options.dateweek = SC.WeekStart(record.options.weekstart)
 		end
 	end
+	SC.RollPeriods(true)
+	if AccountantFrame:IsVisible() then SC.ShowValues() end
+	SC:LDB_Update()
+end
+
+function SC.WeeklyReset()
+	SC.RollPeriods()
 end
 
  function SC.parseDateStrings(s, typ)
@@ -1561,6 +1440,7 @@ end
 
 function SC.CacheBoxUpdate()
 	--Get the values the user input
+	if not IsCharacter(Accountant_SaveData[SC.show_toons]) then return end
 	local cache_copper = (SC.CacheGetCopper() or 0)
 	Accountant_SaveData[SC.show_toons]["options"].cachebox = cache_copper;
 	-- update appropriate values
@@ -1569,108 +1449,69 @@ function SC.CacheBoxUpdate()
 	SC:LDB_Update()
 end
 
-function SC.ToonDropDownList ()
---
--- Initialize the toon dropdown
---
-	local faction = ""
+function SC.ToonDropDownList()
 	SC.Toons = {}
-	for player in next,Accountant_SaveData do
-		if MatchRealm(player, SC.Realm) then
-			local str_pos = strfind(player, SC.DIVIDER)
-			local strtmp = strsub(player, str_pos+1) -- remove the realm and dash
-			faction = Accountant_SaveData[player]["options"]["faction"]
---SC.Print("ToonDropDownList: trim ".."'"..strtmp.."' faction '".."'"..faction.."'")
-			if ( (faction == L["Alliance"])
-				and (SC.ShowAlliance == true) )
-			or ( (faction == L["Horde"])
-				and (SC.ShowHorde == true) )
-				then
-				table.insert(SC.Toons, strtmp)
-			end
-		end
+	for player, record in pairs(Accountant_SaveData) do
+		if SC.CharacterVisible(player, record, false) then table.insert(SC.Toons, player) end
 	end
 	table.sort(SC.Toons)
 end
 
-function SC.CharDropDown_Init ()
---
--- Initialize the toon dropdown
---
-	local info = {}
-	SC.ToonDropDownList ()
-	-- Initialize the dropdown of toons
-	info.text = L["All Chars"]
-	info.func = SC.CharDropDown_OnClick
-	info.checked = nil
-	UIDropDownMenu_AddButton(info)
-	for i = 1, #SC.Toons do
-		info.text = SC.Toons[i]
-		info.func = SC.CharDropDown_OnClick
-		info.checked = nil
-		UIDropDownMenu_AddButton(info)
+function SC.CharDropDown_Init()
+	SC.ToonDropDownList()
+	UIDropDownMenu_AddButton({text = L["All Chars"], value = SC.AllDropdown, func = SC.CharDropDown_OnClick})
+	for _, player in ipairs(SC.Toons) do
+		UIDropDownMenu_AddButton({text = CharacterLabel(player), value = player, func = SC.CharDropDown_OnClick})
 	end
 end
 
 function SC.CharDropDown_Setup()
---
--- Setup the dropdown
--- Used outside the XML controller
---
-	UIDropDownMenu_Initialize(Accountant_CharDropDown, SC.CharDropDown_Init);
-
-	--
-	local selected
-	for i = 1, #SC.Toons do
-		if SC.show_toons == SC.Realm..SC.DIVIDER..SC.Toons[i] then
-			UIDropDownMenu_SetSelectedID(Accountant_CharDropDown, i+1)
-			selected = true
-		end
-	end
-	if selected == nil then
-		UIDropDownMenu_SetSelectedID(Accountant_CharDropDown, 1)
+	SC.ToonDropDownList()
+	UIDropDownMenu_Initialize(Accountant_CharDropDown, SC.CharDropDown_Init)
+	if SC.show_toons ~= SC.AllDropdown and not SC.TableContainsValue(SC.Toons, SC.show_toons) then
 		SC.show_toons = SC.AllDropdown
 	end
---DEFAULT_CHAT_FRAME:AddMessage("Acc char drop _OnShow: ")
+	UIDropDownMenu_SetSelectedValue(Accountant_CharDropDown, SC.show_toons)
 end
 
 function SC.CharDropDown_OnShow()
---
--- Init and show the dropdown
---
+	if not SC.data then return end
 	SC.CharDropDown_Setup()
-
-	UIDropDownMenu_SetWidth(Accountant_CharDropDown, 100);
---DEFAULT_CHAT_FRAME:AddMessage("Acc char drop _OnShow: ")
+	UIDropDownMenu_SetWidth(Accountant_CharDropDown, 175)
 end
 
 function SC.CharDropDown_OnClick(self)
---
--- Handle a selection from the toons drop down
---
-	local val = self:GetID();
-	local id = self.value
-	local searchChar
+	SC.show_toons = self.value
+	UIDropDownMenu_SetSelectedValue(Accountant_CharDropDown, self.value)
+	SC.OnShow()
+end
 
-	UIDropDownMenu_SetSelectedID(Accountant_CharDropDown, val);
-
-	if( id == L["All Chars"]) then
-		searchChar = SC.AllDropdown;
-	else
-		searchChar = SC.Realm..SC.DIVIDER..id -- SC.Toons[id-1];
-	end
---[[
-	DEFAULT_CHAT_FRAME:AddMessage("Acc char drop _OnClick: "
-..(searchChar or "?").." "
-..(val or "?").." "
-)
---]]
-   -- Change the player to the one selected
-	SC.show_toons = searchChar
-
-	-- Show the new values
-	SC.ShowValues()
+function SC.SetAllRealms(value)
+	Accountant_SaveData[SC.player].options.showallrealms = not not value
+	SC.ShowAllRealms = not not value
+	SC.characterPage = 1
+	SC.CharDropDown_Setup()
+	if AccountantFrame:IsVisible() then SC.ShowValues() end
 	SC:LDB_Update()
+end
+
+function SC.SaveWindowPosition()
+	if not SC.data or not Accountant_SaveData[SC.player] then return end
+	local point, _, relativePoint, x, y = AccountantFrame:GetPoint()
+	if point and relativePoint and x and y then
+		Accountant_SaveData[SC.player].options.windowposition = {point = point, relativePoint = relativePoint, x = x, y = y}
+	end
+end
+
+function SC.StartWindowDrag()
+	if SC.data and not Accountant_SaveData[SC.player].options.lockwindow then
+		AccountantFrame:StartMoving()
+	end
+end
+
+function SC.StopWindowDrag()
+	AccountantFrame:StopMovingOrSizing()
+	SC.SaveWindowPosition()
 end
 
 function SC.Button_Alliance_Toggle(self)
@@ -1683,6 +1524,7 @@ function SC.Button_Alliance_Toggle(self)
 		Accountant_SaveData[SC.Button_makename()]["options"].showAlliance = false;
 	end
 	SC.ShowAlliance = Accountant_SaveData[SC.Button_makename()]["options"].showAlliance
+	SC.characterPage = 1
 	SC.CharDropDown_Setup()
 	SC.ShowValues()
 	SC:LDB_Update()
@@ -1698,9 +1540,77 @@ function SC.Button_Horde_Toggle(self)
 		Accountant_SaveData[SC.Button_makename()]["options"].showHorde = false;
 	end
 	SC.ShowHorde = Accountant_SaveData[SC.Button_makename()]["options"].showHorde
+	SC.characterPage = 1
 	SC.CharDropDown_Setup()
 	SC.ShowValues()
 	SC:LDB_Update()
+end
+
+function SC.ExportText()
+	SC.RollPeriods()
+	local lines = {"Character\tCategory\tPeriod\tIncome (copper)\tExpenses (copper)\tPeriod start\tTracked since\tBalance (copper)\tCache (copper)\tLast seen"}
+	local players, categories = {}, {}
+	for player, record in pairs(Accountant_SaveData) do
+		if IsCharacter(record) then table.insert(players, player) end
+	end
+	for key in pairs(SC.data) do table.insert(categories, key) end
+	table.sort(players)
+	table.sort(categories)
+	for _, player in ipairs(players) do
+		local record = Accountant_SaveData[player]
+		local starts = {Day = record.options.date, Week = record.options.dateweek,
+			Month = record.options.monthdate, Year = record.options.yeardate}
+		table.insert(lines, table.concat({player, "BALANCE", "Snapshot", "", "", "", "",
+			tostring(record.options.totalcash or ""), tostring(record.options.cachebox or 0), record.options.lastseen or ""}, "\t"))
+		for _, category in ipairs(categories) do
+			for _, mode in ipairs(SC.log_modes) do
+				local period = record.data[category][mode]
+				table.insert(lines, table.concat({player, category, mode, tostring(period.In),
+					tostring(period.Out), starts[mode] or "", (mode == "Month" or mode == "Year")
+						and record.options.periodtrackingstart or "", "", "", ""}, "\t"))
+			end
+		end
+	end
+	return table.concat(lines, "\n")
+end
+
+function SC.ShowExport()
+	if not SC.data then return end
+	if not SC.exportFrame then
+		local frame = CreateFrame("Frame", "AccountantExportFrame", UIParent, "BackdropTemplate")
+		frame:SetSize(680, 420)
+		frame:SetPoint("CENTER")
+		frame:SetFrameStrata("DIALOG")
+		frame:SetClampedToScreen(true)
+		frame:SetBackdrop(BACKDROP_TOAST_12_12)
+		frame:EnableMouse(true)
+		tinsert(UISpecialFrames, "AccountantExportFrame")
+		local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+		title:SetPoint("TOPLEFT", 20, -15)
+		title:SetText(L["Export saved totals"])
+		local help = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		help:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
+		help:SetText(L["Copy the tab-separated totals (Ctrl+A, Ctrl+C). Individual transactions are not stored."])
+		local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
+		close:SetPoint("TOPRIGHT", -5, -5)
+		close:SetScript("OnClick", function() frame:Hide() end)
+		local scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
+		scroll:SetPoint("TOPLEFT", 20, -58)
+		scroll:SetPoint("BOTTOMRIGHT", -35, 20)
+		local edit = CreateFrame("EditBox", nil, scroll)
+		edit:SetMultiLine(true)
+		edit:SetFontObject(ChatFontNormal)
+		edit:SetWidth(610)
+		edit:SetAutoFocus(false)
+		scroll:SetScrollChild(edit)
+		edit:SetScript("OnEscapePressed", function() frame:Hide() end)
+		frame:Hide()
+		SC.exportFrame, SC.exportEdit = frame, edit
+	end
+	SC.exportFrame:Show()
+	SC.exportEdit:SetText(SC.ExportText())
+	SC.exportEdit:HighlightText()
+	SC.exportEdit:SetFocus()
 end
 
 function SC.ShowUsage()
@@ -1718,7 +1628,7 @@ function SC.Slash(msg)
 	local function helper(word) table.insert(args, word) end
 	string.gsub(msg, "[_%w]+", helper);
 	if args[1] == 'log'  then
-		ShowUIPanel(AccountantFrame);
+		AccountantFrame:Show();
 	elseif args[1] == 'verbose' then
 		if SC.verbose == nil then
 			SC.verbose = 1;
@@ -1752,7 +1662,7 @@ function SC.Slash(msg)
 	end
 end
 
-function SC.OnEvent(event, arg1)
+function SC.OnEvent(event, arg1, arg2)
 --
 -- Handle the events Accountant registered for
 --
@@ -1771,7 +1681,14 @@ function SC.OnEvent(event, arg1)
 	if ( event == "UNIT_NAME_UPDATE" and arg1 == "player" )
 		or (event=="PLAYER_ENTERING_WORLD") then
 		if (SC.got_name) then
-			return;
+			if event == "PLAYER_ENTERING_WORLD" then
+				SC.RefreshConnectedRealms()
+				if not SC.CharacterVisible(SC.show_toons, Accountant_SaveData[SC.show_toons], false)
+					and SC.show_toons ~= SC.AllDropdown then SC.show_toons = SC.AllDropdown end
+				SC.RollPeriods()
+				SC.ScheduleRefresh()
+			end
+			return
 		end
 		local playerName = UnitName("player");
 		if ( playerName ~= UNKNOWNBEING
@@ -1782,8 +1699,6 @@ function SC.OnEvent(event, arg1)
 			end
 			SC.got_name = true;
 			SC.OnLoad();
-			-- init the data broker 'button'
-			SC:LDB_Update()
 			-- Create the options structures
 			SC.InitOptions()
 			if SC.show_start then
@@ -1792,7 +1707,9 @@ function SC.OnEvent(event, arg1)
 		end
 		return;
 	end
+	if not SC.got_name or not SC.data then return end
 	if ( event == "PLAYER_LEAVING_WORLD") then
+		if SC.bankopened then SC.FlushBankMoney() else SC.UpdateLog() end
 		-- save the current tab for next login
 		Accountant_SaveData[Accountant.player]["options"]["current_tab"] =
 			SC.current_tab
@@ -1801,35 +1718,36 @@ function SC.OnEvent(event, arg1)
 		return;
 	end
 	if event == "MERCHANT_SHOW" then
-		SC.mode = "MERCH";
-		SC.repair_money = GetMoney();
-		SC.could_repair = CanMerchantRepair();
-        -- if merchant can repair set up variables so we can track repairs
-		if ( SC.could_repair ) then
-			SC.repair_cost, SC.can_repair = GetRepairAllCost();
-        else
-        end
+		SC.mode = "MERCH"
+		SC.could_repair = CanMerchantRepair()
+		SC.repair_cost = SC.could_repair and (tonumber((GetRepairAllCost())) or 0) or 0
+		repairExpected, repairExpires = nil, nil
+		repairCandidate, confirmedRepair = nil, nil
 	elseif event == "MERCHANT_CLOSED" then
-		SC.mode = "";
-		local Account_RepairCost = 0;
+		SC.could_repair = false
+		if SC.mode == "MERCH" then SC.mode = "" end
 	elseif event == "MERCHANT_UPDATE" then
-		-- Could have bought something before or after repair
-		SC.repair_money = GetMoney();
+		if repairExpected and GetTime() > repairExpires then repairExpected, repairExpires = nil, nil end
+		if repairCandidate and GetTime() > repairCandidate.expires then repairCandidate = nil end
+		if SC.could_repair and not repairExpected and not repairCandidate
+			and not (InRepairMode and InRepairMode()) then SC.repair_cost = tonumber((GetRepairAllCost())) or 0 end
 	elseif event == "UPDATE_INVENTORY_DURABILITY" then
-        if ( SC.could_repair and SC.repair_cost > 0 ) then
-			local cash = GetMoney();
-			if ( SC.repair_money > cash ) then
-				-- most likely this is a repair bill
-				local tmpMode = SC.mode;
-				SC.mode = "REPAIRS";
-				SC.UpdateLog();
-				SC.mode = tmpMode;
-				-- a single item could have been repaired
-				SC.repair_money = cash;
-				-- reset the repair cost for the next repair
-				SC.repair_cost, SC.can_repair = GetRepairAllCost();
---				DEFAULT_CHAT_FRAME:AddMessage(" ACC dura-2: "
---					..SC.repair_cost.." : ");
+		if SC.could_repair then
+			if repairExpected and GetTime() > repairExpires then repairExpected, repairExpires = nil, nil end
+			if repairCandidate and GetTime() > repairCandidate.expires then repairCandidate = nil end
+			local cost = tonumber((GetRepairAllCost())) or 0
+			local decrease = SC.repair_cost - cost
+			SC.repair_cost = cost
+			-- Item repairs may not call RepairAllItems. Require an actual durability
+			-- improvement and a matching personal debit, in either event order.
+			if decrease > 0 and (repairExpected or (InRepairMode and InRepairMode()) or repairCandidate) then
+				if repairCandidate and GetTime() <= repairCandidate.expires
+					and repairCandidate.amount == decrease and repairCandidate.day == date("%Y-%m-%d") then
+					SC.ReclassifyRepair(repairCandidate.amount, repairCandidate.mode)
+					repairCandidate = nil
+				else
+					confirmedRepair = {amount = decrease, expires = GetTime() + 2}
+				end
 			end
 		end
 	elseif event == "TAXIMAP_OPENED" then
@@ -1843,9 +1761,24 @@ function SC.OnEvent(event, arg1)
 		-- Commented out due to loot window closing before money transaction
 		-- SC.mode = "";
 	elseif event == "TRADE_SHOW" then
-		SC.mode = "TRADE";
-	elseif event == "TRADE_CLOSE" then
-		SC.mode = "";
+		SC.mode = "TRADE"
+		tradeExpected, tradeExpires = nil, nil
+	elseif event == "TRADE_ACCEPT_UPDATE" then
+		-- Some clients never report both flags together when the player accepts first.
+		-- Cancellation clears this short-lived expectation, which must match the debit/credit exactly.
+		if arg1 == 1 or arg1 == true or arg2 == 1 or arg2 == true then
+			tradeExpected = (GetTargetTradeMoney() or 0) - (GetPlayerTradeMoney() or 0)
+			tradeExpires = GetTime() + 2
+		else
+			tradeExpected, tradeExpires = nil, nil
+		end
+	elseif event == "TRADE_REQUEST_CANCEL" then
+		tradeExpected, tradeExpires = nil, nil
+		if SC.mode == "TRADE" then SC.mode = "" end
+	elseif event == "TRADE_CLOSED" then
+		if SC.mode == "TRADE" then SC.mode = "" end
+		-- A successful trade can close before PLAYER_MONEY; retain only its exact accepted amount.
+		if tradeExpected then tradeExpires = GetTime() + 2 end
 	elseif event == "QUEST_COMPLETE" then
 		SC.mode = "QUEST";
 	elseif event == "QUEST_FINISHED" then
@@ -1865,8 +1798,6 @@ function SC.OnEvent(event, arg1)
 	elseif event == "MAIL_CLOSED" then
 		SC.mode = "";
 --		SC.show_events = false
-	elseif event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then
-		SC.mode = "";
 	elseif event == "TRAINER_SHOW" then
 		SC.mode = "TRAIN";
 	elseif event == "TRAINER_CLOSED" then
@@ -1882,16 +1813,16 @@ function SC.OnEvent(event, arg1)
 	elseif event == "GARRISON_ARCHITECT_OPENED" then
 		SC.mode = "GARR";
 		--DEFAULT_CHAT_FRAME:AddMessage("Ding, something works!");
-	elseif event == "GARRISON_ARCHITECT_CLOSED " then
+	elseif event == "GARRISON_ARCHITECT_CLOSED" then
 		SC.mode = "";
 		--DEFAULT_CHAT_FRAME:AddMessage("Ding, something works!");
 	elseif event == "GARRISON_MISSION_NPC_OPENED" then
 		SC.mode = "GARR";
 		--DEFAULT_CHAT_FRAME:AddMessage("Ding, something works!");
-	elseif event == "GARRISON_MISSION_NPC_CLOSED " then
+	elseif event == "GARRISON_MISSION_NPC_CLOSED" then
 		SC.mode = "";
 		--DEFAULT_CHAT_FRAME:AddMessage("Ding, something works!");
-	elseif event == "GARRISON_SHIPYARD_NPS_OPENED" then
+	elseif event == "GARRISON_SHIPYARD_NPC_OPENED" then
 		SC.mode = "GARR";
 	elseif event == "GARRISON_SHIPYARD_NPC_CLOSED" then
 		SC.mode = "";
@@ -1914,48 +1845,54 @@ function SC.OnEvent(event, arg1)
 	elseif event == "CRAFTINGORDERS_HIDE_CUSTOMER" then
 		SC.mode = "";
 	elseif event == "BANKFRAME_OPENED" then
-		SC.bankcash = GetMoney();
-		SC.bankwarbandcash = C_Bank.FetchDepositedMoney(2);
-		SC.warbandbankaction = false;
-		SC.bankopened = true;
-		SC.mode = "BANK";
-	elseif event == "PLAYERBANKSLOTS_CHANGED" then
-		SC.mode = "BANK";
-		SC.UpdateLog();
-		SC.mode = ""
-		SC.bankcash = GetMoney();
-		SC.bankwarbandcash = C_Bank.FetchDepositedMoney(2);
+		SC.UpdateLog()
+		SC.bankcash = GetMoney()
+		SC.bankwarbandcash = C_Bank.FetchDepositedMoney(2) or 0
+		SC.bankopened = true
+		SC.mode = "BANK"
 	elseif event == "BANKFRAME_CLOSED" then
-		if not SC.warbandbankaction then
-			SC.UpdateLog();
-		end
-		SC.bankopened = false;
-		SC.warbandbankaction = false;
-		SC.mode = "";
-	elseif event == "ACCOUNT_MONEY" then
-		SC.warbandbankaction = true;
-		SC.bankcashafter = GetMoney();
-		SC.bankwarbandcashafter = C_Bank.FetchDepositedMoney(2)
-	
-		if (((SC.bankwarbandcash - SC.bankwarbandcashafter) + (SC.bankcash - SC.bankcashafter)) == 0) then --likely warband bank deposit if they match/tab purchase if they dont?
-			SC.mode = "IGNORE";
-			SC.UpdateLog();
-			SC.mode = "";
-		end
+		if SC.bankopened then SC.FlushBankMoney() end
+		SC.bankopened = false
+		if SC.mode == "BANK" then SC.mode = "" end
+	elseif event == "PLAYERBANKSLOTS_CHANGED" or event == "ACCOUNT_MONEY" then
+		if SC.bankopened then SC.ScheduleBankMoney() else SC.ScheduleRefresh() end
 	elseif event == "PLAYER_MONEY" then
- 		C_Timer.After(0.1, function()
-			if not SC.bankopened then
-				SC.UpdateLog();
-				SC:LDB_Update()
-			end
-		end)
+		if SC.bankopened then SC.ScheduleBankMoney() else SC.UpdateLog() end
 	end
 	if SC.verbose and SC.mode ~= oldmode then
         SC.Print("Accountant mode changed to '"..SC.mode.."'");
     end
 end
 
-function SC.NiceCash(value, show_zero, show_neg)
+-- ACCOUNT_MONEY and PLAYER_MONEY can arrive in either order. Settle only
+-- banking events together; never use the bank snapshots when the bank is closed.
+function SC.FlushBankMoney()
+	if not SC.bankopened then return end
+	local cash = GetMoney()
+	local bank = C_Bank.FetchDepositedMoney(2) or 0
+	local cashDelta = cash - SC.bankcash
+	local bankDelta = bank - SC.bankwarbandcash
+	local recorded = cashDelta
+	if cashDelta < 0 and bankDelta > 0 then
+		recorded = cashDelta + math.min(-cashDelta, bankDelta)
+	elseif cashDelta > 0 and bankDelta < 0 then
+		recorded = cashDelta - math.min(cashDelta, -bankDelta)
+	end
+	SC.bankcash, SC.bankwarbandcash = cash, bank
+	SC.UpdateLog("BANK", recorded)
+	SC.ScheduleRefresh()
+end
+
+function SC.ScheduleBankMoney()
+	if bankRefreshPending then return end
+	bankRefreshPending = true
+	C_Timer.After(0.1, function()
+		bankRefreshPending = false
+		if SC.bankopened then SC.FlushBankMoney() end
+	end)
+end
+
+function SC.NiceCash(value, show_zero, show_neg, broker)
 --
 -- Take the 'amount' of gold and make it into a nice, colorful string
 -- of g s c (gold silver copper)
@@ -2022,6 +1959,17 @@ function SC.NiceCash(value, show_zero, show_neg)
 		end
 	end
 
+	local options = Accountant_SaveData and Accountant_SaveData[SC.player] and Accountant_SaveData[SC.player].options
+	if broker and options and options.brokergoldonly then
+		gold_str = gc..tostring(goldcom).."g"..FONT_COLOR_CODE_CLOSE
+		silver_str, copper_str = "", ""
+	end
+	if options and options.coinicons then
+		gold_str = gold_str:gsub("g", "|TInterface\\MoneyFrame\\UI-GoldIcon:12:12|t")
+		silver_str = silver_str:gsub("s", "|TInterface\\MoneyFrame\\UI-SilverIcon:12:12|t")
+		copper_str = copper_str:gsub("c(%s*|r)", "|TInterface\\MoneyFrame\\UI-CopperIcon:12:12|t%1")
+	end
+
 	-- build the return string
 	outstr = outstr
 		..neg1
@@ -2040,146 +1988,98 @@ SC.Print("Acc cash:"
 	return outstr, cash, gold, silver, copper
 end
 
-function SC.WeekStart() -- Find and return the chosen week start
-
-	local oneday = 86400;
-	local ct = time();
-	local dt = date("*t",ct);
-	local thisDay = dt["wday"];
-	while thisDay ~= Accountant_SaveData[Accountant.player]["options"].weekstart do
-		ct = ct - oneday;
-		dt = date("*t",ct);
-		thisDay = dt["wday"];
-	end
-	local wdate = date(nil,ct);
-	return string.sub(wdate,0,8);
+function SC.WeekStart(weekstart)
+	weekstart = weekstart or Accountant_SaveData[SC.player].options.weekstart
+	local today = date("*t")
+	today.day = today.day - ((today.wday - weekstart) % 7)
+	today.hour, today.min, today.sec, today.isdst = 12, 0, 0, nil
+	return date("%m/%d/%y", time(today))
 end
 
-function SC.GetDetailForToons(mode, for_display)
---
--- get the detail of user selected toons for the requested mode
---
-	local TotalRowIn
-	local TotalRowOut
-	local TotalIn = 0
-	local TotalOut = 0
+function SC.GetDetailForToons(mode, for_display, allCharacters)
+	local totalIn, totalOut = 0, 0
+	local rows = {}
+	for key in pairs(SC.data) do rows[key] = {In = 0, Out = 0} end
+	for player, record in pairs(Accountant_SaveData) do
+		if SC.CharacterVisible(player, record, not allCharacters) then
+			for key, row in pairs(rows) do
+				local period = record.data[key] and record.data[key][mode]
+				if period then
+					row.In = row.In + (tonumber(period.In) or 0)
+					row.Out = row.Out + (tonumber(period.Out) or 0)
+				end
+			end
+		end
+	end
+	for key, row in pairs(rows) do
+		totalIn = totalIn + row.In
+		totalOut = totalOut + row.Out
+		if for_display then
+			getglobal("AccountantFrameRow"..SC.data[key].InPos.."In"):SetText(SC.NiceCash(row.In, false, false))
+			getglobal("AccountantFrameRow"..SC.data[key].InPos.."Out"):SetText(SC.NiceCash(row.Out, false, false))
+		end
+	end
+	return totalIn, totalOut, rows
+end
 
-    for key,value in next,SC.data do
-        TotalRowIn = 0;
-        TotalRowOut = 0;
-
-        for player in next,Accountant_SaveData do
-            -- Find the one player or all players of the faction(s) requested
-            local faction = Accountant_SaveData[player]["options"]["faction"]
-            if (MatchRealm(player, SC.Realm) ~= nil)
-               and (( (faction == L["Alliance"])
-                     and (SC.ShowAlliance == true) )
-                  or ( (faction == L["Horde"])
-                     and (SC.ShowHorde == true) ))
-               and ( SC.show_toons == player
-                  or SC.show_toons == SC.AllDropdown ) then
-               TotalRowIn = TotalRowIn + Accountant_SaveData[player]["data"][key][mode].In;
-
-               TotalRowOut = TotalRowOut + Accountant_SaveData[player]["data"][key][mode].Out;
-            end
-        end
-
-        TotalIn = TotalIn + TotalRowIn;
-        TotalOut = TotalOut + TotalRowOut;
-
-        if for_display then
-            local row = getglobal("AccountantFrameRow" ..SC.data[key].InPos.."In");
-            row:SetText(SC.NiceCash(TotalRowIn, false, false));
-
-            row = getglobal("AccountantFrameRow" ..SC.data[key].InPos.."Out");
-            row:SetText(SC.NiceCash(TotalRowOut, false, false));
-        end
-    end
-
-    return TotalIn, TotalOut
+local function CharacterCash(record)
+	local cash = tonumber(record.options.totalcash)
+	return cash and cash - (tonumber(record.options.cachebox) or 0)
 end
 
 function SC.GetCashForToons()
---
--- get the net balance of user selected toons
---
-	local faction = ""
-	local cachebox = 0
-	local alltotal = 0
-
-   -- collect the total for the toon(s) selected
-    for player in next,Accountant_SaveData do
-		faction = Accountant_SaveData[player]["options"]["faction"]
-		if (MatchRealm(player, SC.Realm) ~= nil)
-		and (( (faction == L["Alliance"])
-            and (SC.ShowAlliance == true) )
-        or ( (faction == L["Horde"])
-            and (SC.ShowHorde == true) ))
-		and ( SC.show_toons == player
-         or SC.show_toons == SC.AllDropdown ) then
-				-- cachebox may not exist if the user has not logged onto the toon yet
-				cachebox = (Accountant_SaveData[player]["options"]["cachebox"] or 0)
-			alltotal = alltotal
-				+ Accountant_SaveData[player]["options"]["totalcash"] - cachebox
-		end
+	local total = 0
+	for player, record in pairs(Accountant_SaveData) do
+		if SC.CharacterVisible(player, record, true) then total = total + (CharacterCash(record) or 0) end
 	end
-
-    return alltotal
+	return total
 end
 
 function SC.GetCashForAllToons(for_display)
---
--- get the total cash for all toons
---
-	local i=1;
-	local alltotal = 0
-	local total = 0
-	local cachebox = 0
-
-		for char,charvalue in next,Accountant_SaveData do
-			-- Find all players of the faction(s) requested
-			local faction = Accountant_SaveData[char]["options"]["faction"]
-			if faction then
-			else
-				faction = "not set"
-			end
-			if (MatchRealm(char, SC.Realm) ~= nil)
-				and (( (faction == L["Alliance"])
-						and (SC.ShowAlliance == true) )
-					or ( (faction == L["Horde"])
-						and (SC.ShowHorde == true) ))
-			then
-				local str_pos = strfind(char, SC.DIVIDER)
-				local strtmp = strsub(char, str_pos+1) -- remove the realm and dash
-				if for_display and (i <= SC.MaxRows) then
-					getglobal("AccountantFrameRow" ..i.."Title"):SetText(strtmp);
-				end
-				if Accountant_SaveData[char]["options"]["totalcash"] ~= nil then
-						-- poss cachebox does not exist if the user has not logged onto the toon yet
-					cachebox = (Accountant_SaveData[char]["options"]["cachebox"] or 0)
-					total = Accountant_SaveData[char]["options"]["totalcash"] - cachebox
-					alltotal = alltotal + total
-					if for_display and (i <= SC.MaxRows) then
-						getglobal("AccountantFrameRow" ..i.."In"):SetText(SC.NiceCash(total, false, false));
-						getglobal("AccountantFrameRow" ..i.."Out"):SetText(Accountant_SaveData[char]["options"]["date"]);
-					end
-				else
-					if for_display and ( i <= SC.MaxRows ) then
-						getglobal("AccountantFrameRow" ..i.."In"):SetText("Unknown");
-					end
-				end		
-				if i > SC.AllCharsMaxRows then
-					SC.Print("ERROR: Too many (60+) characters saved. Please delete some in options!! ")
-					return 0 -- we really have no idea what the real values is...
-				end
-				i=i+1;
-			end
+	local alltotal, characters = 0, {}
+	for player, record in pairs(Accountant_SaveData) do
+		if SC.CharacterVisible(player, record, false) then
+			alltotal = alltotal + (CharacterCash(record) or 0)
+			if for_display then table.insert(characters, player) end
 		end
-
+	end
+	if for_display then
+		table.sort(characters)
+		local pages = math.max(1, math.ceil(#characters / SC.MaxRows))
+		SC.characterPage = math.max(1, math.min(SC.characterPage, pages))
+		for row = 1, SC.MaxRows do
+			local player = characters[(SC.characterPage - 1) * SC.MaxRows + row]
+			local record = player and Accountant_SaveData[player]
+			local rowFrame = getglobal("AccountantFrameRow"..row)
+			rowFrame.characterKey = player
+			rowFrame:EnableMouse(player ~= nil)
+			getglobal("AccountantFrameRow"..row.."Title"):SetText(player and CharacterLabel(player) or "")
+			local balance = record and CharacterCash(record)
+			getglobal("AccountantFrameRow"..row.."In"):SetText(record and (balance and SC.NiceCash(balance, true, false) or L["Unknown"]) or "")
+			getglobal("AccountantFrameRow"..row.."Out"):SetText(record and record.options.lastseen or "")
+		end
+		AccountantFrameCharacterPrevious:SetEnabled(SC.characterPage > 1)
+		AccountantFrameCharacterNext:SetEnabled(SC.characterPage < pages)
+		AccountantFrameCharacterPage:SetText(SC.characterPage.." / "..pages)
+	end
 	return alltotal
 end
 
+function SC.SelectCharacterRow(row)
+	if SC.current_tab ~= 5 or not row.characterKey then return end
+	SC.show_toons = row.characterKey
+	SC.current_tab = 1
+	SC.CharDropDown_Setup()
+	SC.OnShow()
+end
+
+function SC.ChangeCharacterPage(delta)
+	SC.characterPage = SC.characterPage + delta
+	SC.ShowValues()
+end
+
 function SC.ShowValues() -- Set the Accountant values based on the user selection
+	SC.RollPeriods()
 
 	local str_pos
 	local strtmp = "<nyl>"
@@ -2194,16 +2094,11 @@ function SC.ShowValues() -- Set the Accountant values based on the user selectio
 	-- Make sure we start fresh
 	alltotal = 0;
 
-	local TotalWarband = C_Bank.FetchDepositedMoney(2);
+	local TotalWarband = C_Bank.FetchDepositedMoney(2) or 0;
 
 	SC.SetLabels();
 	if SC.current_tab ~= 5 then
-		TotalIn = 0;
-		TotalOut = 0;
-		
-		--mode = SC.log_modes[SC.current_tab];
-
-		TotalIn, TotalOut = SC.GetDetailForToons(SC.log_modes[SC.current_tab], true)
+		local TotalIn, TotalOut = SC.GetDetailForToons(SC.TabMode(), true)
 		diff = (TotalOut-TotalIn or 0);
 
 		AccountantFrameTotalInValue:SetText(SC.NiceCash(TotalIn, true, false));
@@ -2239,6 +2134,11 @@ function SC.ShowValues() -- Set the Accountant values based on the user selectio
 		AccountantFrameExtra:SetText(L["Week Start"]..":");
 		AccountantFrameExtraValue:SetText(Accountant_SaveData[Accountant.player]["options"]["dateweek"]);
 		--AccountantFrameExtraValue:SetText(SC.parseDateStrings(Accountant_SaveData[Accountant.player]["options"]["dateweek"]), 1);
+	elseif SC.TabMode() == "Month" or SC.TabMode() == "Year" then
+		local start = Accountant_SaveData[SC.player].options.periodtrackingstart
+		local periodStart = SC.TabMode() == "Month" and date("%Y-%m-01") or date("%Y-01-01")
+		AccountantFrameExtra:SetText(start > periodStart and L["Tracking since"] or L["Period start"])
+		AccountantFrameExtraValue:SetText(start > periodStart and start or periodStart)
 	else
 		AccountantFrameExtra:SetText("");
 		AccountantFrameExtraValue:SetText("");
@@ -2255,14 +2155,14 @@ function SC.OnShow()
 --
 -- Show the Accountant window on request
 --
+	if not SC.got_name or not SC.data then return end
+	SC.RollPeriods()
 	SC.ShowValues()
-	SC.LDB_Update()
+	SC:LDB_Update()
 end
 
 function SC.OnHide()
-	if MYADDONS_ACTIVE_OPTIONSFRAME == this then
-		ShowUIPanel(myAddOnsFrame);
-	end
+	-- This is an independent addon window, not a Blizzard managed panel.
 end
 
 function SC.Print(msg)
@@ -2280,67 +2180,74 @@ function SC.Print2(msg)
 	ChatFrame4:AddMessage(format("Accountant: "..msg));
 end
 
-function SC.UpdateLog()
---
--- Update the Accountant data based on the current Accountant mode
--- The mode sets the category of gold income or expense shown in
--- the Accountant window
---
-	SC.current_money = GetMoney();
-	Accountant_SaveData[Accountant.player]["options"].totalcash = SC.current_money;
-	diff = SC.current_money - SC.last_money;
-	SC.last_money = SC.current_money;
-	if diff == 0 or diff == nil then
-		return;
+function SC.UpdateLog(explicitMode, recordedDelta)
+	if not SC.data then return end
+	SC.RollPeriods()
+	SC.current_money = GetMoney()
+	Accountant_SaveData[SC.player].options.totalcash = SC.current_money
+	Accountant_SaveData[SC.player].options.lastseen = Accountant_SaveData[SC.player].options.date
+	local diff = SC.current_money - SC.last_money
+	SC.last_money = SC.current_money
+	if recordedDelta ~= nil then diff = recordedDelta end
+	if diff == 0 then return end
+
+	local mode = explicitMode or SC.mode
+	if not explicitMode then
+		if (repairExpected and GetTime() <= repairExpires and diff == -repairExpected)
+			or (confirmedRepair and GetTime() <= confirmedRepair.expires and diff == -confirmedRepair.amount) then
+			mode = "REPAIRS"
+			confirmedRepair = nil
+		elseif tradeExpected and GetTime() <= tradeExpires and diff == tradeExpected then
+			mode = "TRADE"
+		end
+		confirmedRepair = nil
+		repairCandidate = nil
+		if diff < 0 and mode ~= "REPAIRS" and (SC.could_repair and InRepairMode and InRepairMode()
+			or repairExpected and GetTime() <= repairExpires) then
+			repairCandidate = {amount = -diff, mode = SC.data[mode] and mode or "OTHER", expires = GetTime() + 2, day = lastPeriodDay}
+		end
+		-- Consume the expectation once or discard it on a different transaction.
+		repairExpected, repairExpires = nil, nil
+		tradeExpected, tradeExpires = nil, nil
 	end
-
-	local mode = SC.mode;
-	if mode == "" then mode = "OTHER"; end
-
-	-- Quel's mod: ignore cash transfers between the player's characters
-	if (SC.mode ~= "IGNORE") then
-		if diff >0 then
-			for key,logmode in next,SC.log_modes do
-				SC.data[mode][logmode].In = SC.data[mode][logmode].In + diff;
-				Accountant_SaveData[Accountant.player]["data"][mode][logmode].In = SC.data[mode][logmode].In;
-			end
-			if SC.verbose then SC.Print("Gained "..SC.NiceCash(diff, false, false).." from "..mode); end
-
-		elseif diff < 0 then
-			diff = diff * -1;
-			for key,logmode in next,SC.log_modes do
-				SC.data[mode][logmode].Out = SC.data[mode][logmode].Out + diff;
-				Accountant_SaveData[Accountant.player]["data"][mode][logmode].Out = SC.data[mode][logmode].Out;
-			end
-			if SC.verbose then SC.Print("Lost "..SC.NiceCash(diff, false, false).." from "..mode); end
+	local record = Accountant_SaveData[SC.player]
+	local refund = mode == "IGNORE" and Accountant_SaveData[SC.sender]
+	local refundMode = SC.refund_mode
+	if refund and refund.data[refundMode] and diff > 0 then
+		local postage = refundMode == "AH" and 0 or 30
+		for _, logmode in ipairs(SC.log_modes) do
+			local period = refund.data[refundMode][logmode]
+			period.Out = math.max(0, period.Out - math.max(0, diff - postage))
+			if SC.sender == SC.player then SC.data[refundMode][logmode].Out = period.Out end
 		end
 	else
-		if (SC.refund_mode == "AH") then
-			postage = 0;
-		else
-			postage = 30;
-		end
-		-- if xfer between the player's chars or outbid auction back to the sender's totals
-		if not SC.warbandbankaction then
-			for key,logmode in next,SC.log_modes do
-				Accountant_SaveData[SC.sender]["data"][SC.refund_mode][logmode].Out = Accountant_SaveData[SC.sender]["data"][SC.refund_mode][logmode].Out - (diff - postage);
-				if (Accountant_SaveData[SC.sender]["data"][SC.refund_mode][logmode].Out < 0) then
-					Accountant_SaveData[SC.sender]["data"][SC.refund_mode][logmode].Out = 0;
-				end
-			end
-		end
-		if SC.verbose then
-			SC.Print("IGNORE: "..SC.NiceCash(diff, false, false)
-				.." mode = "..SC.refund_mode .." refundee = "..SC.sender);
+		if not SC.data[mode] then mode = "OTHER" end
+		local direction = diff > 0 and "In" or "Out"
+		for _, logmode in ipairs(SC.log_modes) do
+			local period = SC.data[mode][logmode]
+			period[direction] = period[direction] + math.abs(diff)
+			record.data[mode][logmode][direction] = period[direction]
 		end
 	end
-
-	if AccountantFrame:IsVisible() then
-		SC.OnShow();
-	end
+	if SC.verbose then SC.Print("Money change "..SC.NiceCash(diff, true, true).." ("..mode..")") end
+	SC.ScheduleRefresh()
 end
 
-function SC.UpdateOther(old_gold, new_gold)
+function SC.ReclassifyRepair(amount, from)
+	if not SC.data[from] or from == "REPAIRS" then return end
+	local record = Accountant_SaveData[SC.player]
+	for _, mode in ipairs(SC.log_modes) do
+		local spent = SC.data[from][mode]
+		local repaired = SC.data.REPAIRS[mode]
+		local move = math.min(amount, spent.Out)
+		spent.Out, repaired.Out = spent.Out - move, repaired.Out + move
+		record.data[from][mode].Out = spent.Out
+		record.data.REPAIRS[mode].Out = repaired.Out
+	end
+	SC.ScheduleRefresh()
+end
+
+function SC.UpdateOther(old_gold, new_gold, sameMonth, sameYear)
 --
 -- Update the Accountant data based on the current gold versus the last saved gold
 --
@@ -2353,7 +2260,7 @@ function SC.UpdateOther(old_gold, new_gold)
 	local out_str = " since last session."
 	if diff >0 then
 		for key,logmode in next,SC.log_modes do
-			if logmode ~= "Session" then
+			if logmode ~= "Session" and (logmode ~= "Month" or sameMonth) and (logmode ~= "Year" or sameYear) then
 				SC.data[mode][logmode].In = SC.data[mode][logmode].In + diff;
 				Accountant_SaveData[Accountant.player]["data"][mode][logmode].In = SC.data[mode][logmode].In;
 			end
@@ -2364,7 +2271,7 @@ function SC.UpdateOther(old_gold, new_gold)
 	elseif diff < 0 then
 		diff = diff * -1;
 		for key,logmode in next,SC.log_modes do
-			if logmode ~= "Session" then
+			if logmode ~= "Session" and (logmode ~= "Month" or sameMonth) and (logmode ~= "Year" or sameYear) then
 				SC.data[mode][logmode].Out = SC.data[mode][logmode].Out + diff;
 				Accountant_SaveData[Accountant.player]["data"][mode][logmode].Out = SC.data[mode][logmode].Out;
 			end
@@ -2374,9 +2281,7 @@ function SC.UpdateOther(old_gold, new_gold)
 	end
 
 	-- should only be on login but just in case we start using it elsewhere
-	if AccountantFrame:IsVisible() then
-		SC.OnShow();
-	end
+	SC.ScheduleRefresh()
 end
 
 function SC.Tab_OnClick(self)
@@ -2385,6 +2290,7 @@ function SC.Tab_OnClick(self)
 --
 	PanelTemplates_SetTab(AccountantFrame, self:GetID());
 	SC.current_tab = self:GetID();
+	SC.characterPage = 1
 	PlaySound("841");
 	SC.OnShow();
 end
@@ -2427,49 +2333,15 @@ end
 --
 
 function Accountant_GetCurrentBal(logmode, all_toons)
-   local TotalIn = 0
-   local TotalOut = 0
-   local cash
-   local mode = "<nyl>"
-
-	 local showbuttonTotalIn = 0
-	 local showbuttonTotalOut = 0
-	 local showbuttonmode = "<nyl>"
-
-   if SC.current_tab ~= 5 then
-      TotalIn, TotalOut =
-       SC.GetDetailForToons(SC.log_modes[SC.current_tab], false)
-      cash = TotalIn-TotalOut
-      mode = SC.log_modes_short[SC.current_tab]
-   else
-      cash = SC.GetCashForAllToons(false)
-      mode = L["All Chars"]
-   end
-
-	 if Accountant_SaveData[Accountant.player]["options"].showbuttontotalselect == 1 then
-			showbuttonTotalIn, showbuttonTotalOut =
-			 SC.GetDetailForToons(SC.log_modes[1], false)
-			cash = showbuttonTotalIn-showbuttonTotalOut
-			showbuttonmode = SC.log_modes_short[1]
-
- elseif Accountant_SaveData[Accountant.player]["options"].showbuttontotalselect == 2 then
-			showbuttonTotalIn, showbuttonTotalOut =
-			 SC.GetDetailForToons(SC.log_modes[2], false)
-			cash = showbuttonTotalIn-showbuttonTotalOut
-			showbuttonmode = SC.log_modes_short[2]
-
-	 elseif Accountant_SaveData[Accountant.player]["options"].showbuttontotalselect == 3 then
-			showbuttonTotalIn, showbuttonTotalOut =
-			 SC.GetDetailForToons(SC.log_modes[3], false)
-			cash = showbuttonTotalIn-showbuttonTotalOut
-			showbuttonmode = SC.log_modes_short[3]
-
-	 elseif Accountant_SaveData[Accountant.player]["options"].showbuttontotalselect == 4 then
-			showbuttonTotalIn, showbuttonTotalOut =
-			 SC.GetDetailForToons(SC.log_modes[4], false)
-			cash = showbuttonTotalIn-showbuttonTotalOut
-			showbuttonmode = SC.log_modes_short[4]
-	 end
+	local options = Accountant_SaveData and Accountant_SaveData[SC.player] and Accountant_SaveData[SC.player].options
+	if not options or not SC.data then return "" end
+	SC.RollPeriods()
+	local index = type(logmode) == "number" and logmode or SC.TableContainsValue(SC.log_modes, logmode)
+	index = index or options.showbuttontotalselect or 1
+	local mode = SC.log_modes[index] or "Session"
+	local totalIn, totalOut = SC.GetDetailForToons(mode, false, all_toons or SC.current_tab == 5)
+	local cash = totalIn - totalOut
+	mode = SC.log_modes_short[index] or SC.log_modes_short[1]
 
 	return
 	   "|cFFFFFF00"..mode..FONT_COLOR_CODE_CLOSE

@@ -27,7 +27,7 @@
 		</Size>
 		<Layers>
 			<Layer level="BACKGROUND">
-				<FontString name="$parentTitle" inherits="GameFontNormal" justifyH="LEFT">
+				<FontString name="$parentTitle" inherits="GameFontNormal" justifyH="LEFT" wordwrap="false">
 					<Size>
 						<AbsDimension x="100" y="14" />
 					</Size>
@@ -65,7 +65,7 @@
 				</FontString>
 				<Texture file="Interface\AuctionFrame\UI-DialogBox-Border">
 					<Size>
-						<AbsDimension x="480" y="19" />
+						<AbsDimension x="400" y="19" />
 					</Size>
 					<Anchors>
 						<Anchor point="TOPLEFT" relativePoint="TOPLEFT">
@@ -77,12 +77,23 @@
 				</Texture>
 			</Layer>
 		</Layers>
+		<Scripts>
+			<OnMouseUp>if button == "LeftButton" then Accountant.SelectCharacterRow(self); end</OnMouseUp>
+			<OnEnter>
+				if self.characterKey then
+					GameTooltip:SetOwner(self, "ANCHOR_RIGHT");
+					GameTooltip:SetText(self.characterKey);
+					GameTooltip:Show();
+				end
+			</OnEnter>
+			<OnLeave>if GameTooltip:IsOwned(self) then GameTooltip:Hide(); end</OnLeave>
+		</Scripts>
 	</Frame>
 
 	<!-- Main Window / added inherits & onload -->
 	<Frame name="AccountantFrame" toplevel="true" enableMouse="true" frameStrata="HIGH" movable="true" parent="UIParent" hidden="true" inherits="BackdropTemplate">
 		<Size>
-			<AbsDimension x="440" y="539" />
+			<AbsDimension x="440" y="577" />
 		</Size>
 		<Anchors>
 			<Anchor point="TOPLEFT">
@@ -180,6 +191,9 @@
 							</Offset>
 						</Anchor>
 					</Anchors>
+				</FontString>
+				<FontString name="$parentCharacterPage" inherits="GameFontHighlightSmall" hidden="true">
+					<Anchors><Anchor point="BOTTOMRIGHT" x="-72" y="83"/></Anchors>
 				</FontString>
 				<!-- Revenue -->
 				<FontString name="$parentTotalIn" inherits="AccountantTextTemplate" justifyH = "LEFT">
@@ -366,6 +380,10 @@
 					<OnClick>Accountant.Button_Horde_Toggle(self);</OnClick>
 				</Scripts>
 			</CheckButton>
+			<CheckButton name="AccountantFrameAllRealmsToggleButton" inherits="InterfaceOptionsCheckButtonTemplate">
+				<Anchors><Anchor point="TOPRIGHT" x="-110" y="-99"/></Anchors>
+				<Scripts><OnClick>Accountant.SetAllRealms(self:GetChecked());</OnClick></Scripts>
+			</CheckButton>
 			<Frame name="$parentRow1" inherits="AccountantRowTemplate">
 				<Anchors>
 					<Anchor point="TOPLEFT" relativeTo="$parent" relativePoint="TOPLEFT">
@@ -509,6 +527,7 @@
 						</Offset>
 					</Anchor>
 				</Anchors>
+				<Scripts><OnClick>self:GetParent():Hide();</OnClick></Scripts>
 			</Button>
 			<Button name="$parentTab1" inherits="AccountantTabTemplate" id="1">
 				<Anchors>
@@ -555,6 +574,22 @@
 					</Anchor>
 				</Anchors>
 			</Button>
+			<Button name="$parentTab6" inherits="AccountantTabTemplate" id="6">
+				<Anchors><Anchor point="BOTTOMLEFT" x="15" y="79"/></Anchors>
+			</Button>
+			<Button name="$parentTab7" inherits="AccountantTabTemplate" id="7">
+				<Anchors><Anchor point="LEFT" relativeTo="$parentTab6" relativePoint="RIGHT" x="-15" y="0"/></Anchors>
+			</Button>
+			<Button name="$parentCharacterPrevious" inherits="UIPanelButtonTemplate" text="&lt;" hidden="true">
+				<Size x="36" y="22"/>
+				<Anchors><Anchor point="BOTTOMRIGHT" x="-124" y="77"/></Anchors>
+				<Scripts><OnClick>Accountant.ChangeCharacterPage(-1);</OnClick></Scripts>
+			</Button>
+			<Button name="$parentCharacterNext" inherits="UIPanelButtonTemplate" text="&gt;" hidden="true">
+				<Size x="36" y="22"/>
+				<Anchors><Anchor point="BOTTOMRIGHT" x="-20" y="77"/></Anchors>
+				<Scripts><OnClick>Accountant.ChangeCharacterPage(1);</OnClick></Scripts>
+			</Button>
 			<Frame name="$parentCacheAmount" inherits="MoneyInputFrameTemplate">
 				<Anchors>
 					<Anchor point="TOPLEFT" relativeTo="$parentCacheBox" relativePoint="BOTTOMLEFT">
@@ -584,7 +619,7 @@
 			<OnLoad inherit="prepend">				
 				-- Make Frame Moveable.
 				tinsert(UISpecialFrames, "AccountantFrame");
-				UIPanelWindows["AccountantFrame"] = { area = "left", pushable = 11 };
+				self:SetClampedToScreen(true);
 				self:RegisterForDrag("LeftButton");
 
 				-- Setup
@@ -592,10 +627,10 @@
 			</OnLoad>
 			<OnShow>Accountant.OnShow();</OnShow>
 			<OnHide>Accountant.OnHide();</OnHide>
-			<OnEvent>Accountant.OnEvent(event, arg1);</OnEvent>
-			<OnDragStart>self:StartMoving();</OnDragStart>
-			<OnDragStop>self:StopMovingOrSizing();</OnDragStop>
-			<OnMouseUp>self:StopMovingOrSizing();</OnMouseUp>
+			<OnEvent>Accountant.OnEvent(event, ...);</OnEvent>
+			<OnDragStart>Accountant.StartWindowDrag();</OnDragStart>
+			<OnDragStop>Accountant.StopWindowDrag();</OnDragStop>
+			<OnMouseUp>Accountant.StopWindowDrag();</OnMouseUp>
 		</Scripts>
 	</Frame>
 	<GameTooltip name="AccountantTooltip" inherits="GameTooltipTemplate" parent="UIParent" hidden="true" />

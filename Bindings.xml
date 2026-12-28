@@ -1,5 +1,5 @@
 <Bindings>
 	<Binding name="ACCOUNTANTTOG" header="ACCOUNTANT">
-		Accountant.Button_OnClick();
+		Accountant.LeftButton_OnClick();
 	</Binding>
 </Bindings>

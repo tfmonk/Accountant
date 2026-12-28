@@ -20,8 +20,8 @@ SCOUNTANT_BUTTON_TOOLTIP = "Toggle Accountant";
 
 SC.artwork_path = "Interface\\AddOns\\Accountant\\Artwork\\"
 
-SC.log_modes = {"Session","Day","Week","Total"};
-SC.log_modes_short = {"Sess","Day","Week","Tot"};
+SC.log_modes = {"Session","Day","Week","Total","Month","Year"};
+SC.log_modes_short = {"Sess","Day","Week","Tot","Month","Year"};
 
 -- Store the list of characters to be displayed.
 -- Same realm and faction

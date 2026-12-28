@@ -1,4 +1,4 @@
-local L = LibStub("AceLocale-3.0"):NewLocale("Accountant", "esES", true)
+local L = LibStub("AceLocale-3.0"):NewLocale("Accountant", "esES", false)
 if not L then return end
 
 L["%sDrag%s to move this button"] = "%sDrag%s para arrastrar este botón"
