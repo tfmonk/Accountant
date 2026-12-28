@@ -112,7 +112,7 @@
 	<!-- Main Window / added inherits & onload -->
 	<Frame name="AccountantFrame" toplevel="true" enableMouse="true" frameStrata="HIGH" movable="true" parent="UIParent" hidden="true" inherits="BackdropTemplate">
 		<Size>
-			<AbsDimension x="520" y="560" />
+			<AbsDimension x="520" y="584" />
 		</Size>
 		<Anchors>
 			<Anchor point="TOPLEFT">
@@ -212,7 +212,7 @@
 					</Anchors>
 				</FontString>
 				<FontString name="$parentCharacterPage" inherits="GameFontHighlightSmall" hidden="true">
-					<Anchors><Anchor point="BOTTOM" x="0" y="23"/></Anchors>
+					<Anchors><Anchor point="BOTTOM" x="0" y="96"/></Anchors>
 				</FontString>
 				<!-- Revenue -->
 				<FontString name="$parentTotalIn" inherits="AccountantTextTemplate" justifyH = "LEFT">
@@ -585,12 +585,12 @@
 			</Button>
 			<Button name="$parentCharacterPrevious" inherits="UIPanelButtonTemplate" text="&lt;" hidden="true">
 				<Size x="36" y="22"/>
-				<Anchors><Anchor point="BOTTOM" x="-65" y="16"/></Anchors>
+				<Anchors><Anchor point="BOTTOM" x="-65" y="90"/></Anchors>
 				<Scripts><OnClick>Accountant.ChangeCharacterPage(-1);</OnClick></Scripts>
 			</Button>
 			<Button name="$parentCharacterNext" inherits="UIPanelButtonTemplate" text="&gt;" hidden="true">
 				<Size x="36" y="22"/>
-				<Anchors><Anchor point="BOTTOM" x="65" y="16"/></Anchors>
+				<Anchors><Anchor point="BOTTOM" x="65" y="90"/></Anchors>
 				<Scripts><OnClick>Accountant.ChangeCharacterPage(1);</OnClick></Scripts>
 			</Button>
 			<Frame name="$parentCacheAmount" inherits="MoneyInputFrameTemplate">

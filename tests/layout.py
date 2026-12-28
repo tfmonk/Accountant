@@ -31,7 +31,31 @@ row_size = root.find("./ui:Frame[@name='AccountantRowTemplate']/ui:Size/ui:AbsDi
 last_row_bottom = -int(row.attrib["y"]) + 14 * (int(row_size.attrib["y"]) + 1) + int(row_size.attrib["y"])
 tabs_top = height - (positions[0][1] + tab_height)
 assert last_row_bottom < tabs_top, "ledger must not overlap tab bar"
+# Pagination is visible on All Chars only, in a centered row between the
+# bottom of the ledger and the top of the tabs.
+page_controls = [
+    main.find("./ui:Frames/ui:Button[@name='$parentCharacterPrevious']", NS),
+    main.find("./ui:Frames/ui:Button[@name='$parentCharacterNext']", NS),
+]
+page_label = main.find(".//ui:FontString[@name='$parentCharacterPage']", NS)
+assert all(control.attrib["hidden"] == "true" for control in [*page_controls, page_label])
+page_positions = []
+for control in page_controls:
+    anchor = control.find("./ui:Anchors/ui:Anchor", NS)
+    assert anchor.attrib["point"] == "BOTTOM"
+    x, y = int(anchor.attrib["x"]), int(anchor.attrib["y"])
+    control_height = int(control.find("./ui:Size", NS).attrib["y"])
+    assert y >= positions[0][1] + tab_height + 4, "pagination must be above tabs"
+    assert height - (y + control_height) >= last_row_bottom + 4, "pagination must not cover ledger"
+    page_positions.append((x, y, control_height))
+assert page_positions[0][0] < 0 < page_positions[1][0]
+assert page_positions[0][0] == -page_positions[1][0], "arrows centered"
+assert page_positions[0][1:] == page_positions[1][1:], "arrows aligned"
+label_anchor = page_label.find("./ui:Anchors/ui:Anchor", NS)
+assert int(label_anchor.attrib["x"]) == 0
+assert page_positions[0][1] < int(label_anchor.attrib["y"]) < page_positions[0][1] + page_positions[0][2]
+
 title = main.find(".//ui:FontString[@name='$parentTitleText']/ui:Anchors/ui:Anchor/ui:Offset/ui:AbsDimension", NS)
 dropdown = main.find("./ui:Frames/ui:Frame[@name='Accountant_CharDropDown']/ui:Anchors/ui:Anchor/ui:Offset/ui:AbsDimension", NS)
 assert -int(dropdown.attrib["y"]) >= -int(title.attrib["y"]) + 14
-print("PASS: seven independent tabs, correct visible order, all inside frame, rows and title separated")
+print("PASS: seven independent tabs, correct visible order, all inside frame, rows and title separated, page controls above tabs")
