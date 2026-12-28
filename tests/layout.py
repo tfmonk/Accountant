@@ -78,8 +78,8 @@ period_anchor = period_label.find("./ui:Anchors/ui:Anchor", NS)
 value_anchor = period_value.find("./ui:Anchors/ui:Anchor", NS)
 assert period_anchor.attrib["point"] == "BOTTOMLEFT" and period_anchor.attrib["relativePoint"] == "TOPLEFT"
 assert period_anchor.attrib["relativeTo"] == "$parentTotalIn" and int(period_anchor.attrib["x"]) == 0
-assert value_anchor.attrib["point"] == "LEFT" and value_anchor.attrib["relativePoint"] == "RIGHT"
-assert value_anchor.attrib["relativeTo"] == "$parentExtra" and int(value_anchor.attrib["x"]) == int(value_anchor.attrib["y"]) == 0
+assert value_anchor.attrib["point"] == value_anchor.attrib["relativePoint"] == "TOPRIGHT"
+assert value_anchor.attrib["relativeTo"] == "$parentTotalInValue" and int(value_anchor.attrib["x"]) == 0
 label_size = period_label.find("./ui:Size", NS)
 value_size = period_value.find("./ui:Size", NS)
 revenue = main.find(".//ui:FontString[@name='$parentTotalIn']/ui:Anchors/ui:Anchor/ui:Offset/ui:AbsDimension", NS)
@@ -93,6 +93,7 @@ period_top = period_bottom - int(label_size.attrib["y"])
 assert period_top >= max(dropdown_bottom, search_bottom) + 4, "period text must not overlap selectors"
 assert period_bottom <= revenue_top - 3, "period text must not overlap Revenue"
 assert int(label_size.attrib["y"]) == int(value_size.attrib["y"]), "period label and date share one line"
+assert int(value_anchor.attrib["y"]) == int(period_anchor.attrib["y"]) + int(label_size.attrib["y"])
 summary_label = root.find("./ui:FontString[@name='AccountantTextTemplate']/ui:Size/ui:AbsDimension", NS)
 summary_value = root.find("./ui:FontString[@name='AccountantValueTemplate']/ui:Size/ui:AbsDimension", NS)
 assert int(label_size.attrib["x"]) == int(summary_label.attrib["x"])
@@ -100,6 +101,18 @@ assert int(value_size.attrib["x"]) == int(summary_value.attrib["x"]), "period da
 filter_offset = main.find("./ui:Frames/ui:CheckButton[@name='AccountantFrameAllianceToggleButton']/ui:Anchors/ui:Anchor/ui:Offset/ui:AbsDimension", NS)
 period_right = int(revenue.attrib["x"]) + int(label_size.attrib["x"]) + int(value_size.attrib["x"])
 assert period_right + 32 <= width + int(filter_offset.attrib["x"]), "leave room for faction filter checkboxes"
+
+# Every summary row has the same fixed left and right alignment origins.
+# Avoid repeated centering/relative-width anchors that could accumulate drift.
+revenue_value = main.find(".//ui:FontString[@name='$parentTotalInValue']/ui:Anchors/ui:Anchor", NS)
+assert revenue_value.attrib == {"point": "TOPLEFT", "relativeTo": "$parentTotalIn", "relativePoint": "TOPRIGHT", "x": "0", "y": "0"}
+for n, name in enumerate(("TotalOut", "TotalFlow", "TotalWarband", "MoneyTotal"), 1):
+    label = main.find(f".//ui:FontString[@name='$parent{name}']", NS)
+    value = main.find(f".//ui:FontString[@name='$parent{name}Value']", NS)
+    assert label.attrib["inherits"] == "AccountantTextTemplate" and label.attrib["justifyH"] == "LEFT"
+    assert value.attrib["inherits"] == "AccountantValueTemplate" and value.attrib["justifyH"] == "RIGHT"
+    assert label.find("./ui:Anchors/ui:Anchor", NS).attrib == {"point": "TOPLEFT", "relativeTo": "$parentTotalIn", "relativePoint": "TOPLEFT", "x": "0", "y": str(-13*n)}
+    assert value.find("./ui:Anchors/ui:Anchor", NS).attrib == {"point": "TOPRIGHT", "relativeTo": "$parentTotalInValue", "relativePoint": "TOPRIGHT", "x": "0", "y": str(-13*n)}
 
 # The gear belongs in the header, immediately left of the close button.
 cog = main.find("./ui:Frames/ui:Button[@name='$parentSettingsButton']", NS)

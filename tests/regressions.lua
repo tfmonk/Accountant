@@ -240,6 +240,11 @@ eq(player.data.LOOT.Year.In,0,"no false yearly backfill")
 eq(player.options.coinicons,true,"upgrade defaults to coin icons")
 local defaultCash=SC.NiceCash(12345,true,false)
 assert(defaultCash:find("UI%-GoldIcon") and defaultCash:find("UI%-SilverIcon") and defaultCash:find("UI%-CopperIcon"),"all three denominations default to icons")
+for _, amount in ipairs({12345,-12345,0}) do
+    local formatted, raw=SC.NiceCash(amount,true,true)
+    eq(raw,amount,"signed formatting preserves the raw amount")
+    assert(formatted:match("|t|r$"),"signed icon amounts have no trailing padding")
+end
 eq(Accountant_SaveData["ConnectedRealm-Hero"].data.LOOT.Day.In,0,"stale alt's day reset")
 eq(Accountant_SaveData["ConnectedRealm-Hero"].options.lastseen,"2026-12-25","alt last seen preserved in ISO")
 eq(player.options.date,"2026-12-28","numeric legacy day normalized to ISO")
@@ -292,6 +297,10 @@ general.confcoinicons.set(nil,false)
 eq(player.options.coinicons,false,"explicit letters preference saved")
 local letters=SC.NiceCash(12345,true,false)
 assert(not letters:find("Icon",1,true) and letters:find("1g",1,true) and letters:find("23s",1,true) and letters:find("45c",1,true),"switching off icons restores letters")
+for _, amount in ipairs({12345,-12345,0}) do
+    local formatted=SC.NiceCash(amount,true,true)
+    assert(formatted:match("c|r$"),"signed letter amounts have no trailing padding")
+end
 general.confcoinicons.set(nil,true)
 eq(general.confcoinicons.get(),true,"coin icons can be restored")
 local brokerDisplay=options["Accountant Minimap"].args.display

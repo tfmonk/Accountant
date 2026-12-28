@@ -2066,7 +2066,6 @@ function SC.NiceCash(value, show_zero, show_neg, broker)
 -- of g s c (gold silver copper)
 --
 	local neg1 = ""
-	local neg2 = ""
 	local agold = 10000;
 	local asilver = 100;
 	local outstr = "";
@@ -2087,10 +2086,8 @@ function SC.NiceCash(value, show_zero, show_neg, broker)
 	if show_neg then
 		if amount < 0 then
 			neg1 = "|cffFF0000" .." - "..FONT_COLOR_CODE_CLOSE
-			neg2 = "|cffFF0000" .." "..FONT_COLOR_CODE_CLOSE
 		elseif amount > 0 then
 			neg1 = "|cff00FF00" .." + "..FONT_COLOR_CODE_CLOSE
-			neg2 = "|cff00FF00" .." "..FONT_COLOR_CODE_CLOSE
 		end
 	end
 	if amount < 0 then
@@ -2144,7 +2141,6 @@ function SC.NiceCash(value, show_zero, show_neg, broker)
 		..gold_str
 		..silver_str
 		..copper_str
-		..neg2
 --[[
 SC.Print("Acc cash:"
 ..(gold or "?").."g "
