@@ -17,6 +17,8 @@ Accountant tracks income and expenses by session, day, week, calendar month, cal
 
 Month and year totals begin when you upgrade to a version that supports them. Existing lifetime totals are preserved; earlier transactions cannot be reconstructed from the old aggregates. The first month and year may therefore be partial.
 
+When migrating from an older version, existing daily/weekly totals are retained if the stored date marker matches the current period. Some legacy clients stored ambiguous eight-character dates (such as "Wed Dec "), which cannot distinguish dates within a month or year. Matching these legacy markers is best-effort; nonzero legacy day/week totals are also copied to each character's `legacyPeriodBackup` in SavedVariables before rollover. The archive is not included in displayed totals, and is not reapplied automatically.
+
 
 ## Quick Start
 To open the Accountant window, type `/acc` into your chat and hit enter, use the minimap icon, or assign the **Toggle Accountant** keybind.

@@ -1260,14 +1260,56 @@ function SC.LoadSavedData() -- Load the account data of the character that is be
 	end
 end
 
+-- Legacy versions truncated date() and date(nil, weekStart) to eight characters.
+-- On clients returning a textual date this stored "Wed Dec ", with no date/year.
+local function IsLegacyPeriodMarker(marker)
+	return type(marker) == "string" and not marker:match("^%d%d/%d%d/%d%d$")
+end
+
+local function PeriodMatches(marker, current, stamp)
+	if marker == nil or marker == current then return true end
+	if not IsLegacyPeriodMarker(marker) then return false end
+	-- Match the old client's available precision exactly. This is necessarily
+	-- best-effort: a truncated marker cannot distinguish weeks in the same month.
+	return marker == date("%a %b ", stamp) or marker == strsub(date(nil, stamp), 1, 8)
+end
+
+local function ArchiveLegacyPeriods(record, todayKey)
+	local options = record.options
+	local legacyDay = IsLegacyPeriodMarker(options.date)
+	local legacyWeek = IsLegacyPeriodMarker(options.dateweek)
+	if not (legacyDay or legacyWeek) or record.legacyPeriodBackup then return end
+	local backup = {
+		date = options.date, dateweek = options.dateweek, weekstart = options.weekstart,
+		migratedOn = todayKey, data = {},
+	}
+	-- Preserve nonzero legacy day/week totals even when the marker does not
+	-- match. The archive is never counted in the ledger or lifetime totals.
+	for key, category in pairs(record.data) do
+		if type(category) == "table" then
+			local saved = {}
+			for _, mode in ipairs({"Day", "Week"}) do
+				if (mode == "Day" and legacyDay or mode == "Week" and legacyWeek) and type(category[mode]) == "table" then
+					local income = tonumber(category[mode].In) or 0
+					local expense = tonumber(category[mode].Out) or 0
+					if income ~= 0 or expense ~= 0 then saved[mode] = {In = income, Out = expense} end
+				end
+			end
+			if next(saved) then backup.data[key] = saved end
+		end
+	end
+	if next(backup.data) then record.legacyPeriodBackup = backup end
+end
+
 -- Roll over each character using its own saved period markers, never another character's.
 -- The day guard avoids iterating all saved characters on every PLAYER_MONEY event.
 function SC.RollPeriods(force, resetSession)
-	local todayKey = date("%Y-%m-%d")
+	local now = time()
+	local todayKey = date("%Y-%m-%d", now)
 	if not force and lastPeriodDay == todayKey then return end
 	lastPeriodDay = todayKey
-	local today = date("%m/%d/%y") -- legacy SavedVariables date format
-	local month, year = date("%Y-%m"), date("%Y")
+	local today = date("%m/%d/%y", now)
+	local month, year = date("%Y-%m", now), date("%Y", now)
 	local weekStarts = {}
 	for player, record in pairs(Accountant_SaveData) do
 		if IsCharacter(record) then
@@ -1276,10 +1318,14 @@ function SC.RollPeriods(force, resetSession)
 			local weekstart = tonumber(options.weekstart) or 1
 			if weekstart < 1 or weekstart > 7 or weekstart % 1 ~= 0 then weekstart = 1 end
 			options.weekstart = weekstart
-			weekStarts[weekstart] = weekStarts[weekstart] or SC.WeekStart(weekstart)
+			if not weekStarts[weekstart] then
+				local marker, stamp = SC.WeekStart(weekstart, now)
+				weekStarts[weekstart] = {marker = marker, stamp = stamp}
+			end
 			local week = weekStarts[weekstart]
-			local resetDay = options.date ~= nil and options.date ~= today
-			local resetWeek = options.dateweek ~= nil and options.dateweek ~= week
+			ArchiveLegacyPeriods(record, todayKey)
+			local resetDay = not PeriodMatches(options.date, today, now)
+			local resetWeek = not PeriodMatches(options.dateweek, week.marker, week.stamp)
 			local resetMonth = options.monthdate ~= month
 			local resetYear = options.yeardate ~= year
 			for key, category in pairs(SC.data) do
@@ -1303,7 +1349,7 @@ function SC.RollPeriods(force, resetSession)
 					end
 				end
 			end
-			options.date, options.dateweek, options.monthdate, options.yeardate = today, week, month, year
+			options.date, options.dateweek, options.monthdate, options.yeardate = today, week.marker, month, year
 			options.periodtrackingstart = options.periodtrackingstart or todayKey
 		end
 	end
@@ -1956,12 +2002,13 @@ SC.Print("Acc cash:"
 	return outstr, cash, gold, silver, copper
 end
 
-function SC.WeekStart(weekstart)
+function SC.WeekStart(weekstart, stamp)
 	weekstart = weekstart or Accountant_SaveData[SC.player].options.weekstart
-	local today = date("*t")
+	local today = date("*t", stamp or time())
 	today.day = today.day - ((today.wday - weekstart) % 7)
 	today.hour, today.min, today.sec, today.isdst = 12, 0, 0, nil
-	return date("%m/%d/%y", time(today))
+	local weekStamp = time(today)
+	return date("%m/%d/%y", weekStamp), weekStamp
 end
 
 function SC.GetDetailForToons(mode, for_display, allCharacters)

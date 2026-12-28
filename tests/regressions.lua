@@ -562,4 +562,38 @@ eq(popup.which,"ACCOUNTANT_RESET","clear all data retains confirmation")
 eq(player.data.LOOT.Month.In,950,"clear does not execute without confirmation")
 popup=nil
 flush()
-print("PASS: migration, connected/all realms, pagination, transaction burst, trade, repair, bank, calendar rollovers, broker, export, keybind, options organization, character confirmations and selector resets")
+-- Some legacy WoW clients stored only the first eight characters of date().
+-- Verify a real-world format change does not wipe matching weekly balances,
+-- and that ambiguous data remains recoverable even after a normal rollover.
+SetTime(2026,12,28) -- Monday, with a Wednesday-start week
+local legacy = record(1000,"Alliance","Mon Dec ",20000)
+legacy.options.weekstart=4
+legacy.options.dateweek="Wed Dec "
+legacy.data.LOOT.Week={In=900,Out=300}
+local stale = record(1000,"Alliance","Sat Mar ",20000)
+stale.options.weekstart=4
+stale.options.dateweek="Wed Mar "
+stale.data.LOOT.Week={In=400,Out=800}
+Accountant_SaveData["LegacyRealm-Current"]=legacy
+Accountant_SaveData["LegacyRealm-Stale"]=stale
+SC.RollPeriods(true)
+eq(legacy.options.date,"12/28/26","legacy day marker normalized")
+eq(legacy.options.dateweek,"12/23/26","legacy Wednesday week marker normalized")
+eq(legacy.data.LOOT.Day.In,50,"matching legacy day retained")
+eq(legacy.data.LOOT.Week.In,900,"matching legacy weekly income retained")
+eq(legacy.data.LOOT.Week.Out,300,"matching legacy weekly spending retained")
+eq(legacy.data.LOOT.Total.In,20000,"weekly migration does not change lifetime totals")
+eq(legacy.data.LOOT.Month.In,0,"weekly migration does not invent monthly data")
+eq(legacy.legacyPeriodBackup.dateweek,"Wed Dec ","original ambiguous weekly marker archived")
+eq(legacy.legacyPeriodBackup.data.LOOT.Week.In,900,"original matching week archived")
+eq(stale.data.LOOT.Week.In,0,"old legacy week not counted as current")
+eq(stale.data.LOOT.Week.Out,0,"old legacy expenses not counted as current")
+eq(stale.legacyPeriodBackup.data.LOOT.Week.Out,800,"old legacy week retained in backup")
+eq(stale.legacyPeriodBackup.data.LOOT.Day.In,50,"old legacy day retained in backup")
+SC.RollPeriods(true)
+eq(legacy.data.LOOT.Week.In,900,"migration is idempotent")
+SetTime(2026,12,30) -- next Wednesday, same month and legacy prefix
+SC.RollPeriods(true)
+eq(legacy.data.LOOT.Week.In,0,"normalized date rolls over even in same month")
+eq(legacy.legacyPeriodBackup.data.LOOT.Week.In,900,"archive survives future rollover")
+print("PASS: legacy date migration and period backups, connected/all realms, pagination, transactions, calendar rollovers, broker, export, keybind and options")
