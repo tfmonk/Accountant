@@ -307,15 +307,15 @@ function SC.Button_makename()
 	return acc_name;
 end
 
+function SC.SetMinimapVisible(value)
+	local show = not not value
+	SC.db.profile.minimap.hide = not show
+	Accountant_SaveData[SC.Button_makename()].options.showbutton = show
+	if show then icon:Show("Accountant") else icon:Hide("Accountant") end
+end
+
 function SC.Button_Toggle()
-	SC.db.profile.minimap.hide = not SC.db.profile.minimap.hide
-	if SC.db.profile.minimap.hide then
-		icon:Hide("Accountant")
-		Accountant_SaveData[SC.Button_makename()]["options"].showbutton = false;
-	else
-		icon:Show("Accountant")
-		Accountant_SaveData[SC.Button_makename()]["options"].showbutton = true;
-	end
+	SC.SetMinimapVisible(SC.db.profile.minimap.hide)
 end
 
 function SC.Button_ToggleTotal()
@@ -331,51 +331,19 @@ end
 
 --[[ AccountantOptions.lua begin
 ]]
+-- General preferences. The Accountant root category is the General page.
 local acc_main_options = {
-	name = "Accountant",
+	name = L["General"],
 	type = "group",
-	args =
-	{
-		confgendesc =
-		{
-			order = 1,
-			type = "description",
+	args = {
+		confgendesc = {
+			order = 1, type = "description",
 			name = L["Accountant allows you to track where your gold is going."],
-			cmdHidden = true
-		},
-		confshowtotal =
-		{
-			name = "Show total on button (LDB)",
-			--ACCLOC_TOG_MINIMAP,
-			desc = "If checked the total will be shown on the LDB button",
-				--ACCLOC_TOG_MINIMAP_DESC,
-			order = 3,
-			type = "toggle", width = "full",
-			get = function() return Accountant_SaveData[Accountant.player]["options"].showtotal end,
-			set = function() SC.ShowTotalLDB() end,
-		},
-		confshowbrokerprofit = {
-			name = L["Show profit/loss on broker"],
-			desc = L["Show profit/loss for the selected period on the broker display."],
-			order = 3.1, type = "toggle", width = "full",
-			get = function() return Accountant_SaveData[SC.player].options.showbrokerprofit ~= false end,
-			set = function(_, value)
-				Accountant_SaveData[SC.player].options.showbrokerprofit = value
-				SC:LDB_Update()
-			end,
-		},
-		confbrokergold = {
-			name = L["Gold only on broker"],
-			order = 3.2, type = "toggle", width = "full",
-			get = function() return Accountant_SaveData[SC.player].options.brokergoldonly == true end,
-			set = function(_, value)
-				Accountant_SaveData[SC.player].options.brokergoldonly = value
-				SC:LDB_Update()
-			end,
+			cmdHidden = true,
 		},
 		confcoinicons = {
 			name = L["Use coin icons"],
-			order = 3.3, type = "toggle", width = "full",
+			order = 2, type = "toggle", width = "full",
 			get = function() return Accountant_SaveData[SC.player].options.coinicons == true end,
 			set = function(_, value)
 				Accountant_SaveData[SC.player].options.coinicons = value
@@ -383,431 +351,318 @@ local acc_main_options = {
 				SC:LDB_Update()
 			end,
 		},
-		confallrealms = {
-			name = L["Show all realms"],
-			desc = L["Include saved characters from every realm, not just connected realms."],
-			order = 3.4, type = "toggle", width = "full",
-			get = function() return SC.ShowAllRealms == true end,
-			set = function(_, value)
-				SC.SetAllRealms(value)
-			end,
-		},
-		confrealmfirst = {
-			name = L["Show realm before character name"],
-			desc = L["Display Realm-Name instead of Name-Realm. Characters are still sorted by realm, then name."],
-			order = 3.45, type = "toggle", width = "full",
-			get = function() return SC.IsRealmFirst() end,
-			set = function(_, value) SC.SetRealmFirst(value) end,
-		},
 		conflockwindow = {
 			name = L["Lock window position"],
-			order = 3.5, type = "toggle", width = "full",
+			order = 3, type = "toggle", width = "full",
 			get = function() return Accountant_SaveData[SC.player].options.lockwindow == true end,
 			set = function(_, value)
 				Accountant_SaveData[SC.player].options.lockwindow = value
 				SC.SaveWindowPosition()
 			end,
 		},
-		confexport = {
-			name = L["Export saved totals"], order = 3.6, type = "execute", width = "full",
-			func = function() SC.ShowExport() end,
+		confloginmessage = {
+			name = L["Hide login message"],
+			order = 4, type = "toggle", width = "full",
+			get = function() return Accountant_SaveData[SC.player].options.hidelogin == true end,
+			set = function(_, value) Accountant_SaveData[SC.player].options.hidelogin = value end,
 		},
-		confloginmessage =
-		{
-			name = "Hide login message",
-			--ACCLOC_TOG_MINIMAP,
-			desc = "If checked the login message wont show",
-				--ACCLOC_TOG_MINIMAP_DESC,
-			order = 4,
-			type = "toggle", width = "full",
-			get = function() return Accountant_SaveData[Accountant.player]["options"].hidelogin end,
-			set = function() SC.hidelogin() end,
-		},
-		nulloption3 =
-		{
-			order = 5,
-			type = "description",
-			name = "   ",
-			cmdHidden = true
-		},
-		confinfodesc =
-		{
-			name = "About",
-			order = 50,
-			type = "group", inline = true,
-			args =
-			{
-				confversiondesc =
-				{
-				order = 1,
-				type = "description",
-				name = SC.GREEN_COLOR.."Version"..": "..SC.GOLD_COLOR..SC.Version,
-				cmdHidden = true
+		confinfodesc = {
+			name = L["About"],
+			order = 50, type = "group", inline = true,
+			args = {
+				confversiondesc = {
+					order = 1, type = "description",
+					name = SC.GREEN_COLOR.."Version: "..SC.GOLD_COLOR..SC.Version,
+					cmdHidden = true,
 				},
-				confauthordesc =
-				{
-				order = 2,
-				type = "description",
-				name = SC.GREEN_COLOR.."Author"..": "..SC.GOLD_COLOR..SC.AUTHOR,
-				cmdHidden = true
+				confauthordesc = {
+					order = 2, type = "description",
+					name = SC.GREEN_COLOR.."Author: "..SC.GOLD_COLOR..SC.AUTHOR,
+					cmdHidden = true,
 				},
-				concreditdesc =
-				{
-				order = 3,
-				type = "description",
-				name = SC.GREEN_COLOR.."Credits"..": "..SC.GOLD_COLOR..SC.CREDAUTHOR,
-				cmdHidden = true
+				concreditdesc = {
+					order = 3, type = "description",
+					name = SC.GREEN_COLOR.."Credits: "..SC.GOLD_COLOR..SC.CREDAUTHOR,
+					cmdHidden = true,
 				},
 			},
 		},
-	}
+	},
 }
 
+-- The visible reporting order matches the ledger tabs, but the legacy
+-- saved period IDs are unchanged (Total=4, Month=5, Year=6).
+local reportingOrder = {1, 2, 3, 5, 6, 4}
 local acc_options_minimap = {
-name = L["Minimap Options"],
+	name = L["Minimap & Data Broker"],
 	type = "group",
 	args = {
-	confdesc = {
-			order = 1,
-			type = "description",
-			name = L["Configure minimap button"],
-			cmdHidden = true
-		},
-		nulloption3 = {
-		order = 2,
-		type = "description",
-		name = "   ",
-		cmdHidden = true
-		},
 		toggleminimapbutton = {
 			name = L["Display minimap button"],
 			desc = L["Display the minimap button"],
-			order = 4, type = "toggle", width = "full",
-			get = function() return Accountant_SaveData[Accountant.player]["options"].showbutton end,
-			set = function() SC:Button_Toggle() end,
+			order = 1, type = "toggle", width = "full",
+			get = function() return Accountant_SaveData[SC.player].options.showbutton end,
+			set = function(_, value) SC.SetMinimapVisible(value) end,
+		},
+		confshowtotal = {
+			name = L["Show total gold on broker"],
+			order = 2, type = "toggle", width = "full",
+			get = function() return Accountant_SaveData[SC.player].options.showtotal == true end,
+			set = function(_, value)
+				Accountant_SaveData[SC.player].options.showtotal = value
+				SC:LDB_Update()
+			end,
+		},
+		confshowbrokerprofit = {
+			name = L["Show profit/loss on broker"],
+			desc = L["Show profit/loss for the selected period on the broker display."],
+			order = 3, type = "toggle", width = "full",
+			get = function() return Accountant_SaveData[SC.player].options.showbrokerprofit ~= false end,
+			set = function(_, value)
+				Accountant_SaveData[SC.player].options.showbrokerprofit = value
+				SC:LDB_Update()
+			end,
 		},
 		toggleminimapbuttonSelect = {
-			name = L["Select minimap mode"],
-			desc = L["Select what mode you want the minimap to show (NOTE: Only works if the botton below is checked)"],
-			order = 5, type = "select",
-			cmdHidden = true,
-			get = function() return Accountant_SaveData[Accountant.player]["options"].showbuttontotalselect end,
-			set = function(_,v)
-				Accountant_SaveData[Accountant.player]["options"].showbuttontotalselect = v
+			name = L["Reporting period"],
+			desc = L["Select the profit/loss period for the broker and minimap tooltip."],
+			order = 4, type = "select", width = "full",
+			get = function()
+				return SC.TableContainsValue(reportingOrder, Accountant_SaveData[SC.player].options.showbuttontotalselect) or 1
+			end,
+			set = function(_, value)
+				local period = reportingOrder[value]
+				if not period then return end
 				for _, record in pairs(Accountant_SaveData) do
-					if IsCharacter(record) then record.options.showbuttontotalselect = v end
+					if IsCharacter(record) then record.options.showbuttontotalselect = period end
 				end
 				SC:LDB_Update()
 			end,
 			values = function()
-				return {L["Session"],L["Day"],L["Week"],L["Total"],L["Month"],L["Year"]}
+				return {L["Session"], L["Day"], L["Week"], L["Month"], L["Year"], L["Total"]}
+			end,
+		},
+		confbrokergold = {
+			name = L["Gold only on broker"],
+			order = 5, type = "toggle", width = "full",
+			get = function() return Accountant_SaveData[SC.player].options.brokergoldonly == true end,
+			set = function(_, value)
+				Accountant_SaveData[SC.player].options.brokergoldonly = value
+				SC:LDB_Update()
 			end,
 		},
 		toggleminimapbuttonmoney = {
-			name = L["Display money on minimap button"],
+			name = L["Show profit/loss in minimap tooltip"],
 			desc = L["Displays the above selected net profit/loss on the minimap button"],
-	    order = 6, type = "toggle", width = "full",
-			get = function() return Accountant_SaveData[Accountant.player]["options"].showbuttontotal end,
-			set = function() SC:Button_ToggleTotal() end,
-		},
-	}
-}
-
-local acc_options_start = {
-name = L["Start of Week"],
-	type = "group",
-	args = {
-	confdesc = {
-			order = 1,
-			type = "description",
-			name = L["Change the day of the week that accountant uses. This resets the start of week totals."],
-			cmdHidden = true
-		},
-		nulloption3 = {
-		order = 2,
-		type = "description",
-		name = "   ",
-		cmdHidden = true
-		},
---[[
-		weekstartheader = {
-		order = 3,
-		type = "header",
-		name = ACCLOC_STARTWEEK,
-		},
---]]
-		weekstartselect =
-		{
-			name = L["Week Day"],
-			desc = L["Select the day of the week."],
-			order = 4, type = "select",
-			get = function() return Accountant_SaveData[Accountant.player]["options"].weekstart end,
-			set = function(_,v)
-				Accountant_SaveData[Accountant.player]["options"].weekstart = v
-				DEFAULT_CHAT_FRAME:AddMessage(L["Accountant: Change to week day "]..(v or "?").." "..L["complete"])
-				for _, record in pairs(Accountant_SaveData) do
-					if IsCharacter(record) then record.options.weekstart = v end
-				end
-				SC.WeekStartReset()
-				end,
-			values = function()
-				return {L["Sunday"],L["Monday"],L["Tuesday"],
-					L["Wednesday"],L["Thursday"],L["Friday"],L["Saturday"]}
+			order = 6, type = "toggle", width = "full",
+			get = function() return Accountant_SaveData[SC.player].options.showbuttontotal == true end,
+			set = function(_, value)
+				Accountant_SaveData[SC.player].options.showbuttontotal = value
+				SC:LDB_Update()
 			end,
 		},
-		nulloption4 = {
-		order = 6,
-		type = "description",
-		name = "   ",
-		cmdHidden = true
-		},
-	}
+	},
 }
 
-local acc_options_reset = {
-name = L["Clear Data"],
+-- Dropdowns retain their realm-then-name order. Keep selected legacy keys,
+-- rather than positions that could shift after deleting a different character.
+local removeCharacter, mergeFrom, mergeTo
+local function CharacterIndex(player)
+	return SC.TableContainsValue(SC.AllToons, player)
+end
+local function CanRemoveCharacter(player)
+	return player ~= SC.player and IsCharacter(Accountant_SaveData[player])
+end
+local function CanMergeCharacters(from, to)
+	return from ~= to and IsCharacter(Accountant_SaveData[from]) and IsCharacter(Accountant_SaveData[to])
+end
+local function RefreshCharacterOptions()
+	local registry = LibStub("AceConfigRegistry-3.0", true)
+	if registry then registry:NotifyChange("Accountant Characters") end
+end
+
+local acc_options_characters = {
+	name = L["Characters"],
 	type = "group",
 	args = {
-	confdesc = {
-			order = 1,
-			type = "description",
-			name = L["Clear the Accountant data for all characters"],
-			cmdHidden = true
+		display = {
+			name = L["Display preferences"], order = 1, type = "group", inline = true,
+			args = {
+				confallrealms = {
+					name = L["Show all realms"],
+					desc = L["Include saved characters from every realm, not just connected realms."],
+					order = 1, type = "toggle", width = "full",
+					get = function() return SC.ShowAllRealms == true end,
+					set = function(_, value) SC.SetAllRealms(value) end,
+				},
+				confrealmfirst = {
+					name = L["Show realm before character name"],
+					desc = L["Display Realm-Name instead of Name-Realm. Characters are still sorted by realm, then name."],
+					order = 2, type = "toggle", width = "full",
+					get = function() return SC.IsRealmFirst() end,
+					set = function(_, value) SC.SetRealmFirst(value) end,
+				},
+			},
 		},
-		nulloption3 = {
-		order = 2,
-		type = "description",
-		name = "   ",
-		cmdHidden = true
+		remove = {
+			name = L["Remove Character"], order = 2, type = "group", inline = true,
+			args = {
+				notice = {
+					order = 1, type = "description",
+					name = L["Remove saved data for a character you no longer want to track. Back up your Accountant data first."],
+				},
+				deltoonlist = {
+					order = 2, type = "select", width = "full", name = L["Character"],
+					desc = L["Remove Accountant data for the selected character"],
+					get = function() return CharacterIndex(removeCharacter) end,
+					set = function(_, value) removeCharacter = SC.AllToons[value] end,
+					values = function() return SC.CharacterOptionLabels() end,
+				},
+				deltoon = {
+					order = 3, type = "execute", name = L["Remove Character"],
+					disabled = function() return not CanRemoveCharacter(removeCharacter) end,
+					func = function()
+						if CanRemoveCharacter(removeCharacter) then
+							StaticPopup_Show("ACCOUNTANT_REMOVE_CHARACTER", SC.CharacterLabel(removeCharacter), nil, removeCharacter)
+						end
+					end,
+				},
+				delnotes = {
+					order = 4, type = "description",
+					name = L["This will remove the Accountant data for the selected character. You must exit the game or log into another character to save the changes."],
+				},
+			},
+		},
+		merge = {
+			name = L["Merge Character"], order = 3, type = "group", inline = true,
+			args = {
+				notice = {
+					order = 1, type = "description",
+					name = L["Merge adds the source character's saved totals to the destination. The source is not removed automatically. Back up your data first."],
+				},
+				mergetoonfromlist = {
+					order = 2, type = "select", width = "full", name = L["From:"],
+					desc = L["Merge Accountant data from this character"],
+					get = function() return CharacterIndex(mergeFrom) end,
+					set = function(_, value) mergeFrom = SC.AllToons[value] end,
+					values = function() return SC.CharacterOptionLabels() end,
+				},
+				mergetoontolist = {
+					order = 3, type = "select", width = "full", name = L["To:"],
+					desc = L["Merge Accountant data to the selected character"],
+					get = function() return CharacterIndex(mergeTo) end,
+					set = function(_, value) mergeTo = SC.AllToons[value] end,
+					values = function() return SC.CharacterOptionLabels() end,
+				},
+				mergetoon = {
+					order = 4, type = "execute", name = L["Merge Character"],
+					disabled = function() return not CanMergeCharacters(mergeFrom, mergeTo) end,
+					func = function()
+						if CanMergeCharacters(mergeFrom, mergeTo) then
+							StaticPopup_Show("ACCOUNTANT_MERGE_CHARACTERS", SC.CharacterLabel(mergeFrom),
+								SC.CharacterLabel(mergeTo), {from = mergeFrom, to = mergeTo})
+						end
+					end,
+				},
+			},
+		},
+	},
+}
+
+-- Native confirmations capture the exact character keys when the action
+-- is requested. The underlying merge/remove behavior is unchanged.
+function SC.SetupCharacterConfirmations()
+	StaticPopupDialogs["ACCOUNTANT_REMOVE_CHARACTER"] = {
+		text = L["Remove all saved Accountant data for %s? This cannot be undone."],
+		button1 = L["Yes"], button2 = L["No"], timeout = 0, whileDead = true, hideOnEscape = true, showAlert = true,
+		OnAccept = function(_, player)
+			if not CanRemoveCharacter(player) then return end
+			local index = CharacterIndex(player)
+			if index then SC.ToonDelete(index) end
+			if removeCharacter == player then removeCharacter = nil end
+			if mergeFrom == player then mergeFrom = nil end
+			if mergeTo == player then mergeTo = nil end
+			RefreshCharacterOptions()
+		end,
+	}
+	StaticPopupDialogs["ACCOUNTANT_MERGE_CHARACTERS"] = {
+		text = L["Merge Accountant data from %s into %s? The source character is retained."],
+		button1 = L["Yes"], button2 = L["No"], timeout = 0, whileDead = true, hideOnEscape = true, showAlert = true,
+		OnAccept = function(_, selection)
+			if type(selection) ~= "table" or not CanMergeCharacters(selection.from, selection.to) then return end
+			SC.ToonMerge(selection.from, selection.to)
+			if mergeFrom == selection.from then mergeFrom = nil end
+			if mergeTo == selection.to then mergeTo = nil end
+			RefreshCharacterOptions()
+		end,
+	}
+end
+
+local acc_options_reporting = {
+	name = L["Data & Reporting"],
+	type = "group",
+	args = {
+		reporting = {
+			name = L["Reporting"], order = 1, type = "group", inline = true,
+			args = {
+				weekstartselect = {
+					name = L["Start of Week"],
+					desc = L["Change the day of the week that accountant uses. This resets the start of week totals."],
+					order = 1, type = "select", width = "full",
+					get = function() return Accountant_SaveData[SC.player].options.weekstart end,
+					set = function(_, value)
+						if Accountant_SaveData[SC.player].options.weekstart == value then return end
+						DEFAULT_CHAT_FRAME:AddMessage(L["Accountant: Change to week day "]..(value or "?").." "..L["complete"])
+						for _, record in pairs(Accountant_SaveData) do
+							if IsCharacter(record) then record.options.weekstart = value end
+						end
+						SC.WeekStartReset()
+					end,
+					values = function()
+						return {L["Sunday"], L["Monday"], L["Tuesday"], L["Wednesday"], L["Thursday"], L["Friday"], L["Saturday"]}
+					end,
+				},
+				weeknote = {
+					order = 2, type = "description",
+					name = L["Change the day of the week that accountant uses. This resets the start of week totals."],
+				},
+				confexport = {
+					name = L["Export saved totals"], order = 3, type = "execute", width = "full",
+					func = function() SC.ShowExport() end,
+				},
+			},
 		},
 		reset = {
-			order = 5, type = "execute",
-			name = L["Clear Data"],
-			desc = L["Clear data for all realms"],
-			func = function()
-				StaticPopup_Show("ACCOUNTANT_RESET")
-			end,
+			name = L["Clear Data"], order = 2, type = "group", inline = true,
+			args = {
+				confdesc = {
+					order = 1, type = "description",
+					name = L["Clear the Accountant data for all characters"],
+				},
+				reset = {
+					order = 2, type = "execute", width = "full",
+					name = L["Clear all data"],
+					desc = L["Clear data for all realms"],
+					func = function() StaticPopup_Show("ACCOUNTANT_RESET") end,
+				},
+			},
 		},
-		nulloption4 = {
-		order = 6,
-		type = "description",
-		name = "   ",
-		cmdHidden = true
-		},
-	}
+	},
 }
 
-local remove_toon = ""
-local ignore_toon = ""
-local merge_toon_from = ""
-local merge_toon_from_name = ""
-local merge_toon_to = ""
-local merge_toon_to_name = ""
-local acc_options_toons_remove = {
-name = ACCLOC_REMOVE_OPT,
-	type = "group",
-	args = {
-		confdesc = {
-			order = 1,
-			type = "description",
-			name = L["It is recommended that you save your accountant data before proceeding, just in case."],
-			cmdHidden = true
-		},
-		-- delete / remove
-		setskinheader = {
-		order = 10,
-		type = "header",
-		name = L["Remove"],
-		},
-		deltoonlist = {
-			order = 11, type = "select", width = "full",
-			name = L["Character"],
-			desc = L["Remove Accountant data for the selected character"],
-			get = function() return remove_toon; end,
-			set = function(_,v) remove_toon = v; end,
-			values = function() return SC.CharacterOptionLabels() end,
-		},
-		deltoon = {
-			order = 12, type = "execute",
-			name = L["Remove"],
-			desc = L["Remove Accountant data for the selected character"],
-			func = function()
-				SC.ToonDelete (remove_toon);
-				remove_toon = "";
-			end,
-		},
-		delnotes = {
-		order = 13,
-		type = "description",
-		name = L["This will remove the Accountant data for the selected character. You must exit the game or log into another character to save the changes."],
-		cmdHidden = true
-		},
---[[
-		-- ignore
-		nulloption01 = {
-		order = 5,
-		type = "description",
-		name = "   ",
-		cmdHidden = true
-		},
-		setskinheaderignore = {
-		order = 10,
-		type = "header",
-		name = ACCLOC_TOON_IGNORE,
-		},
-		ignoretoonlist = {
-			order = 11, type = "select", width = "full",
-			name = ACCLOC_TOON,
-			desc = ACCLOC_TOON_IGNORE_DESC,
-			get = function() return ignore_toon end,
-			set = function(_,v) ignore_toon = v; end,
-			values = function() return SC.CharacterOptionLabels(); end,
-		},
-		ignoretoon = {
-			order = 12, type = "execute",
-			name = ACCLOC_TOON_IGNORE,
-			desc = ACCLOC_TOON_IGNORE_DESC,
-			func = function()
-DEFAULT_CHAT_FRAME:AddMessage(ACCLOC_TOON_IGNORE.." "..(ignore_toon or "?").." ");
-				--SC.ToonDelete (ignore_toon);
-			end,
-		},
---]]
-		nulloption1 = {
-			order = 50,
-			type = "description",
-			name = "   ",
-			cmdHidden = true
-		},
-	}
-}
-
-local acc_options_toons_merge = {
-name = L["Merge Toon"],
-	type = "group",
-	args = {
-		confdesc = {
-			order = 1,
-			type = "description",
-			name = L["It is recommended that you save your accountant data before proceeding, just in case."],
-			cmdHidden = true
-		},
-		-- merge
-		nulloption02 = {
-		order = 19,
-		type = "description",
-		name = "   ",
-		cmdHidden = true
-		},
-		setskinheadermerge = {
-		order = 20,
-		type = "header",
-		name = L["Merge Character"],
-		},
-		mergetoonfromlist = {
-			order = 21, type = "select", width = "full",
-			name = L["From:"],
-			desc = L["Merge Accountant data from this character"],
-			get = function() return merge_toon_from end,
-			set = function(info, value)
-				merge_toon_from = value;
-				for i = 1, #SC.AllToons do
-					if i == value then
-						-- save the name
-						merge_toon_from_name = SC.AllToons[i]
-					end
-				end
---DEFAULT_CHAT_FRAME:AddMessage(ACCLOC_TOON_MERGE.." from "..(value or "?").." "..(merge_toon_from_name or "?"));
-			end,
-			values = function() return SC.CharacterOptionLabels(); end,
-		},
-		mergetoontolist = {
-			order = 22, type = "select", width = "full",
-			name = L["To:"],
-			desc = L["Merge Accountant data to this .character"],
-			get = function() return merge_toon_to end,
-			set = function(_,value)
-				merge_toon_to = value;
-				for i = 1, #SC.AllToons do
-					if i == value then
-						-- save the name
-						merge_toon_to_name = SC.AllToons[i]
-					end
-				end
---DEFAULT_CHAT_FRAME:AddMessage(ACCLOC_TOON_MERGE.." to "..(value or "?").." "..(merge_toon_to_name or "?"));
-			end,
-			values = function() return SC.CharacterOptionLabels(); end,
-		},
-		mergetoon = {
-			order = 23, type = "execute",
-			name = L["Merge Character"],
-			desc = L["Merge Accountant data from one character to another"],
-			func = function()
-				SC.ToonMerge (merge_toon_from_name, merge_toon_to_name);
-			end,
-		},
-		mergenotes2 = {
-		order = 25,
-		type = "description",
-		name =L["NOTE: If you merge Accountant data to the character you are logged into session data will be lost. You should also log into the character you want to merge from. Otherwise week data may not be correct (depending on when you last logged into that character)"],
-		cmdHidden = true
-		},
-		nulloption1 = {
-			order = 50,
-			type = "description",
-			name = "   ",
-			cmdHidden = true
-		},
-	}
-}
-
-local acc_options_transparency = {
-name = L["Transparancy"],
-	type = "group",
-	args = {
-	confdesc = {
-		order = 1,
-		type = "description",
-		name = L["Change transparancy"],
-		cmdHidden = true
-		},
-		bartrans = {
-			name = L["Change the transparancy of the accountant window"],
-			desc = L["Change transparancy"],
-			order = 2, type = "range", width = "full",
-			min = 0, max = 1, step = 0.01,
-			get = function() return (Accountant_SaveData[Accountant.player]["options"].transparancy or 1) end,
-			set = function(_, trans)
-				AccountantFrame.AccountantFrameBackdrop:SetAlpha(trans);
-				Accountant_SaveData[Accountant.player]["options"].transparancy = trans;
-			end,
-		},
-   }
-}
-
---
--- Create the structures for the options screens
--- The Blizz options screens will be used
---
+-- Exactly four pages: the root General page and three subcategories.
 function SC.InitOptions()
-	-- Create the dropdown used in the options
-	SC.UtilToonDropDownList (true)
+	SC.UtilToonDropDownList(true)
+	SC.SetupCharacterConfirmations()
 
 	AceConfig:RegisterOptionsTable("Accountant Main", acc_main_options)
 	AceConfig:RegisterOptionsTable("Accountant Minimap", acc_options_minimap)
-	AceConfig:RegisterOptionsTable("Accountant Transparancy", acc_options_transparency)
-	AceConfig:RegisterOptionsTable("Accountant Week Start", acc_options_start)
-	AceConfig:RegisterOptionsTable("Accountant Toon Remove", acc_options_toons_remove)
-	AceConfig:RegisterOptionsTable("Accountant Toon Merge", acc_options_toons_merge)
-	AceConfig:RegisterOptionsTable("Accountant Reset", acc_options_reset)
+	AceConfig:RegisterOptionsTable("Accountant Characters", acc_options_characters)
+	AceConfig:RegisterOptionsTable("Accountant Data Reporting", acc_options_reporting)
 	SC.OptionsFrame = AceConfigDialog:AddToBlizOptions("Accountant Main", L["Accountant"])
-	--AceConfigDialog:AddToBlizOptions("Accountant Main", L["Accountant"], nil)
-	AceConfigDialog:AddToBlizOptions("Accountant Minimap", L["Minimap button"], L["Accountant"])
---	AceConfigDialog:AddToBlizOptions("Accountant Transparancy", ACCLOC_TRANSPARANCY, L["Accountant"])
-	AceConfigDialog:AddToBlizOptions("Accountant Week Start", L["Start of Week"], L["Accountant"])
-	AceConfigDialog:AddToBlizOptions("Accountant Toon Remove", L["Remove Character"], L["Accountant"])
-	AceConfigDialog:AddToBlizOptions("Accountant Toon Merge", L["Character Merge"], L["Accountant"])
-	AceConfigDialog:AddToBlizOptions("Accountant Reset", L["Clear Data"], L["Accountant"])
+	AceConfigDialog:AddToBlizOptions("Accountant Minimap", L["Minimap & Data Broker"], L["Accountant"])
+	AceConfigDialog:AddToBlizOptions("Accountant Characters", L["Characters"], L["Accountant"])
+	AceConfigDialog:AddToBlizOptions("Accountant Data Reporting", L["Data & Reporting"], L["Accountant"])
 end
 
 --[[ AccountantOptions.lua end

@@ -21,11 +21,16 @@ Month and year totals begin when you upgrade to a version that supports them. Ex
 ## Quick Start
 To open the Accountant window, type `/acc` into your chat and hit enter, use the minimap icon, or assign the **Toggle Accountant** keybind.
 
-The **All Chars** tab includes connected realms. Enable **All Realms** in the window or in the addon options to see all saved characters across realms. Characters are shown as Name-Realm by default; enable **Show realm before character name** in the addon options for Realm-Name. This account-wide display preference does not change the realm-then-character sort order. Use the previous/next buttons to browse large character lists or click a character row to select its detailed ledger. The total includes every character in the selected realm/faction scope, regardless of the current page. The Warband bank is displayed separately and included once in the main window's combined total.
+The **All Chars** tab includes connected realms. Enable **All Realms** in the window or under Characters in the addon options to see all saved characters across realms. Characters are shown as Name-Realm by default; enable **Show realm before character name** under Characters for Realm-Name. This account-wide display preference does not change the realm-then-character sort order. Use the previous/next buttons to browse large character lists or click a character row to select its detailed ledger. The total includes every character in the selected realm/faction scope, regardless of the current page. The Warband bank is displayed separately and included once in the main window's combined total.
 
-In the addon options, you can show or hide the broker balance and profit/loss independently, choose the profit/loss period under Minimap Options, display only gold on the broker, use coin icons, and lock the window position.
+Settings are organized into four pages under Accountant:
 
-Use `/acc export` or **Export saved totals** in options to open a copyable tab-separated export of saved balances and income/expense totals by character, category and period. Amounts are raw copper. The export does not contain individual dated transactions; Accountant stores aggregates, not a transaction history. 
+- **General**: currency icons, window locking, login messages and version information.
+- **Minimap & Data Broker**: minimap visibility, broker balance and profit/loss, reporting period, gold-only display and tooltip.
+- **Characters**: realm scope, name format, character removal and merging. Remove and merge require confirmation; merge adds the saved totals to the destination but does not remove the source record.
+- **Data & Reporting**: start of week (changing it resets weekly totals), export and clear all data.
+
+Use `/acc export` or **Export saved totals** under Data & Reporting to open a copyable tab-separated export of saved balances and income/expense totals by character, category and period. Amounts are raw copper. The export does not contain individual dated transactions; Accountant stores aggregates, not a transaction history. 
 
 
 ## Extra information

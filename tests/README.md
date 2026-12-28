@@ -13,7 +13,7 @@ Back up `WTF/Account/.../SavedVariables/Accountant.lua` before upgrading an exis
 - Repair all using personal funds and a guild-funded repair (including unavailable guild funds); repair individual items with a normal merchant, mount vendor, Jeeves and an auto-hammer. Verify the exact personal debit appears once, including when the repair window is closed immediately. No personal spending should be logged if the guild covers the entire bill.
 - Deposit/withdraw from the Warband bank and purchase a bank tab. Try rapid transfers, close the bank immediately, and verify account-money changes outside the bank do not create phantom expenses.
 - Kill a dungeon/raid boss with the addon enabled; verify no Accountant-related ADDON_ACTION_BLOCKED errors. The managed-panel removal and global leak cleanup are a mitigation, not proof that all taint sources are eliminated. A taint log from the live client is needed if the problem remains.
-- Test LDB displays with the total, profit/loss, gold-only and coin-icon options; verify the displayed mode matches the configured mode.
+- Verify the Accountant root (General) and the three subcategories Minimap & Data Broker, Characters, and Data & Reporting are present with no duplicate legacy pages. Test broker and minimap controls, calendar period selection, realm/name options, and character removal/merge confirmations with backed-up SavedVariables. Confirm a removed entry does not shift the selected merge characters; cancel an action without changing data. Test data reset confirmation and export under Data & Reporting.
 - Export, copy and paste the TSV into a spreadsheet. Verify rows contain existing aggregates and last saved balances, not fabricated timestamps.
 
 ## Outstanding scope

@@ -6,7 +6,8 @@ end
 local now = os.time({year=2026, month=12, day=28, hour=12, min=0, sec=0})
 local clock, money, bank, quote = 100, 100000, 200000, 1000
 local tradeIn, tradeOut, repairMode = 0, 0, false
-local timers, hooks, options = {}, {}, {}
+local timers, hooks, options, categories = {}, {}, {}, {}
+local notifiedCategory, popup, minimapShown
 function date(fmt, stamp) return os.date(fmt or "%m/%d/%y", stamp or now) end
 function time(t) return t and os.time(t) or now end
 function GetTime() return clock end
@@ -46,9 +47,13 @@ local L, broker = {}, nil
 local lib = {
     ["AceAddon-3.0"]={NewAddon=function(_, addon) return addon end},
     ["AceLocale-3.0"]={NewLocale=function() return L end, GetLocale=function() return L end},
-    ["AceConfigDialog-3.0"]={AddToBlizOptions=function() return {} end},
+    ["AceConfigDialog-3.0"]={AddToBlizOptions=function(_, id, label, parent)
+        table.insert(categories,{id=id,label=label,parent=parent})
+        return {}
+    end},
     ["AceConfig-3.0"]={RegisterOptionsTable=function(_, name, value) options[name] = value end},
-    ["LibDBIcon-1.0"]={},
+    ["AceConfigRegistry-3.0"]={NotifyChange=function(_, category) notifiedCategory=category end},
+    ["LibDBIcon-1.0"]={Show=function() minimapShown=true end, Hide=function() minimapShown=false end},
     ["LibDataBroker-1.1"]={NewDataObject=function(_, _, object) broker=object; return object end},
 }
 function LibStub(name) return assert(lib[name], name) end
@@ -104,6 +109,15 @@ function UIDropDownMenu_SetWidth(widget, width) widget.width=width end
 function PlaySound() end
 DEFAULT_CHAT_FRAME={AddMessage=function() end}
 StaticPopupDialogs={}
+function StaticPopup_Show(which, first, second, data)
+    popup={which=which,first=first,second=second,data=data}
+end
+local function acceptPopup()
+    assert(popup,"expected an open confirmation")
+    local confirmed=popup
+    popup=nil
+    StaticPopupDialogs[confirmed.which].OnAccept(nil,confirmed.data)
+end
 AddonCompartmentFrame={RegisterAddon=function() end}
 FONT_COLOR_CODE_CLOSE="|r"
 GREEN_FONT_COLOR_CODE="|cff00ff00"
@@ -149,7 +163,45 @@ eq(dropdownEntries[2].value,"ConnectedRealm-Hero","dropdown preserves legacy sel
 -- The label preference is account-wide, changes immediately, and never
 -- changes the backing keys or realm-then-name sort order.
 Accountant_Options = {legacyPreference="keep"}
-local realmFirst = options["Accountant Main"].args.confrealmfirst
+-- Settings navigation has exactly four pages, with one Characters page.
+eq(#categories,4,"four settings pages")
+eq(categories[1].label,"Accountant","general root category")
+eq(categories[2].label,"Minimap & Data Broker","broker category")
+eq(categories[3].label,"Characters","one character category")
+eq(categories[4].label,"Data & Reporting","reporting category")
+eq(options["Accountant Main"].name,"General","general group title")
+local general=options["Accountant Main"].args
+local brokerOptions=options["Accountant Minimap"].args
+local charOptions=options["Accountant Characters"].args
+local reportOptions=options["Accountant Data Reporting"].args
+assert(not general.confrealmfirst and not general.confallrealms and not general.confexport and not general.confshowtotal,"moved controls not duplicated")
+assert(not options["Accountant Toon Merge"] and not options["Accountant Toon Remove"] and not options["Accountant Week Start"] and not options["Accountant Reset"],"obsolete subcategories removed")
+assert(charOptions.display.args.confallrealms and charOptions.remove.args.deltoon and charOptions.merge.args.mergetoon,"all character-related controls in one category")
+assert(reportOptions.reporting.args.weekstartselect and reportOptions.reporting.args.confexport and reportOptions.reset.args.reset,"reporting, export and clear data together")
+SC.db={profile={minimap={hide=false}}}
+brokerOptions.toggleminimapbutton.set(nil,false)
+eq(player.options.showbutton,false,"minimap visibility saved by new page")
+eq(SC.db.profile.minimap.hide,true,"minimap hidden")
+eq(minimapShown,false,"minimap icon hidden")
+brokerOptions.toggleminimapbutton.set(nil,true)
+eq(minimapShown,true,"minimap icon shown")
+brokerOptions.confshowtotal.set(nil,true)
+eq(player.options.showtotal,true,"broker balance option moved")
+brokerOptions.confshowtotal.set(nil,false)
+brokerOptions.toggleminimapbuttonmoney.set(nil,true)
+eq(player.options.showbuttontotal,true,"minimap tooltip option uses existing saved key")
+brokerOptions.toggleminimapbuttonmoney.set(nil,false)
+local period=brokerOptions.toggleminimapbuttonSelect
+eq(period.values()[4],"Month","reporting period order matches tabs")
+period.set(nil,4)
+eq(player.options.showbuttontotalselect,5,"month uses legacy saved index")
+period.set(nil,5)
+eq(player.options.showbuttontotalselect,6,"year uses legacy saved index")
+period.set(nil,6)
+eq(player.options.showbuttontotalselect,4,"total uses legacy saved index")
+eq(period.get(),6,"saved total ID maps to displayed position")
+period.set(nil,1)
+local realmFirst = charOptions.display.args.confrealmfirst
 eq(realmFirst.get(),false,"name-realm is the default")
 local savedSelection=SC.show_toons
 realmFirst.set(nil,true)
@@ -361,4 +413,45 @@ assert(AccountantFrame.events.TRADE_CLOSED and AccountantFrame.events.TRADE_ACCE
 SC.OnEvent("PLAYER_LEAVING_WORLD")
 eq(player.options.current_tab,1,"save current tab on leaving world")
 flush()
-print("PASS: migration, connected/all realms, pagination, transaction burst, trade, repair, bank, calendar rollovers, broker, export, keybind")
+-- Character management is safe even when deletion changes list positions.
+Accountant_SaveData["ARealm-DeleteMe"]=record(100,"Alliance","01/04/27",5)
+Accountant_SaveData["ARealm-Source"]=record(200,"Alliance","01/04/27",20)
+Accountant_SaveData["ARealm-Target"]=record(300,"Alliance","01/04/27",30)
+SC.RollPeriods(true)
+SC.UtilToonDropDownList(true)
+local remove=charOptions.remove.args
+local merge=charOptions.merge.args
+local function index(key) return SC.TableContainsValue(SC.AllToons,key) end
+eq(remove.deltoon.disabled(),true,"remove requires a valid selection")
+remove.deltoonlist.set(nil,index(SC.player))
+eq(remove.deltoon.disabled(),true,"cannot remove logged-in character")
+merge.mergetoonfromlist.set(nil,index("ARealm-Source"))
+merge.mergetoontolist.set(nil,index("ARealm-Source"))
+eq(merge.mergetoon.disabled(),true,"cannot merge character into itself")
+merge.mergetoontolist.set(nil,index("ARealm-Target"))
+eq(merge.mergetoon.disabled(),false,"valid merge enabled")
+remove.deltoonlist.set(nil,index("ARealm-DeleteMe"))
+remove.deltoon.func()
+eq(popup.which,"ACCOUNTANT_REMOVE_CHARACTER","removal requests native confirmation")
+eq(popup.data,"ARealm-DeleteMe","confirmation carries character key, not list index")
+assert(Accountant_SaveData["ARealm-DeleteMe"],"no data deleted until confirmation")
+acceptPopup()
+eq(Accountant_SaveData["ARealm-DeleteMe"],nil,"confirmed character removed")
+eq(merge.mergetoonfromlist.get(),index("ARealm-Source"),"merge source preserved after earlier list entry deleted")
+eq(merge.mergetoontolist.get(),index("ARealm-Target"),"merge destination preserved after earlier entry deleted")
+merge.mergetoon.func()
+eq(popup.which,"ACCOUNTANT_MERGE_CHARACTERS","merge requests native confirmation")
+eq(popup.data.from,"ARealm-Source","confirmation source key")
+eq(popup.data.to,"ARealm-Target","confirmation destination key")
+eq(Accountant_SaveData["ARealm-Target"].data.LOOT.Total.In,30,"no merge before confirmation")
+acceptPopup()
+eq(Accountant_SaveData["ARealm-Target"].data.LOOT.Total.In,50,"confirmed merge uses selected destination")
+eq(Accountant_SaveData["ARealm-Source"].data.LOOT.Total.In,20,"merge retains source as before")
+eq(notifiedCategory,"Accountant Characters","management page refreshed")
+eq(merge.mergetoon.disabled(),true,"merge selections cleared after successful action")
+reportOptions.reset.args.reset.func()
+eq(popup.which,"ACCOUNTANT_RESET","clear all data retains confirmation")
+eq(player.data.LOOT.Month.In,950,"clear does not execute without confirmation")
+popup=nil
+flush()
+print("PASS: migration, connected/all realms, pagination, transaction burst, trade, repair, bank, calendar rollovers, broker, export, keybind, options organization and character confirmations")
