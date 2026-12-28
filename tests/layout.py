@@ -58,4 +58,11 @@ assert page_positions[0][1] < int(label_anchor.attrib["y"]) < page_positions[0][
 title = main.find(".//ui:FontString[@name='$parentTitleText']/ui:Anchors/ui:Anchor/ui:Offset/ui:AbsDimension", NS)
 dropdown = main.find("./ui:Frames/ui:Frame[@name='Accountant_CharDropDown']/ui:Anchors/ui:Anchor/ui:Offset/ui:AbsDimension", NS)
 assert -int(dropdown.attrib["y"]) >= -int(title.attrib["y"]) + 14
-print("PASS: seven independent tabs, correct visible order, all inside frame, rows and title separated, page controls above tabs")
+# The gear belongs in the header, immediately left of the close button.
+cog = main.find("./ui:Frames/ui:Button[@name='$parentSettingsButton']", NS)
+cog_anchor = cog.find("./ui:Anchors/ui:Anchor", NS)
+assert cog_anchor.attrib == {"point": "RIGHT", "relativeTo": "$parentCloseButton", "relativePoint": "LEFT", "x": "-1", "y": "0"}
+assert cog.find("./ui:NormalTexture", NS).attrib["file"] == r"Interface\WorldMap\Gear_64"
+assert "Accountant.OpenSettings()" in cog.find("./ui:Scripts/ui:OnClick", NS).text
+assert "Accountant.SettingsButton_OnEnter(self)" in cog.find("./ui:Scripts/ui:OnEnter", NS).text
+print("PASS: seven independent tabs, correct visible order, all inside frame, rows and title separated, page controls above tabs, settings cog beside close button")

@@ -23,7 +23,7 @@ To open the Accountant window, type `/acc` into your chat and hit enter, use the
 
 The **All Chars** tab includes connected realms. Enable **All Realms** in the window or under Characters in the addon options to see all saved characters across realms. Characters are shown as Name-Realm by default; enable **Show realm before character name** under Characters for Realm-Name. This account-wide display preference does not change the realm-then-character sort order. Use the previous/next buttons to browse large character lists or click a character row to select its detailed ledger. The total includes every character in the selected realm/faction scope, regardless of the current page. The Warband bank is displayed separately and included once in the main window's combined total.
 
-Settings are organized into four pages under Accountant:
+Click the cog next to the close button to open Accountant settings directly. Settings are organized into four pages under Accountant:
 
 - **General**: currency icons, window locking, login messages and version information.
 - **Minimap & Data Broker**: minimap visibility, broker balance and profit/loss, reporting period, gold-only display and tooltip.

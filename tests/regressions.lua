@@ -7,7 +7,7 @@ local now = os.time({year=2026, month=12, day=28, hour=12, min=0, sec=0})
 local clock, money, bank, quote = 100, 100000, 200000, 1000
 local tradeIn, tradeOut, repairMode = 0, 0, false
 local timers, hooks, options, categories = {}, {}, {}, {}
-local notifiedCategory, popup, minimapShown
+local notifiedCategory, popup, minimapShown, compartment, openedCategory, tooltipText, tooltipOwner
 function date(fmt, stamp) return os.date(fmt or "%m/%d/%y", stamp or now) end
 function time(t) return t and os.time(t) or now end
 function GetTime() return clock end
@@ -49,7 +49,7 @@ local lib = {
     ["AceLocale-3.0"]={NewLocale=function() return L end, GetLocale=function() return L end},
     ["AceConfigDialog-3.0"]={AddToBlizOptions=function(_, id, label, parent)
         table.insert(categories,{id=id,label=label,parent=parent})
-        return {}
+        return {}, 100 + #categories
     end},
     ["AceConfig-3.0"]={RegisterOptionsTable=function(_, name, value) options[name] = value end},
     ["AceConfigRegistry-3.0"]={NotifyChange=function(_, category) notifiedCategory=category end},
@@ -118,7 +118,16 @@ local function acceptPopup()
     popup=nil
     StaticPopupDialogs[confirmed.which].OnAccept(nil,confirmed.data)
 end
-AddonCompartmentFrame={RegisterAddon=function() end}
+AddonCompartmentFrame={RegisterAddon=function(_, addon) compartment=addon end}
+Settings={OpenToCategory=function(id) openedCategory=id end}
+SettingsPanel={GetAllCategories=function()
+    return {{GetName=function() return "Accountant" end, GetID=function() return 101 end}}
+end}
+GameTooltip={
+    SetOwner=function(_, owner) tooltipOwner=owner end,
+    SetText=function(_, value) tooltipText=value end,
+    Show=function() end,
+}
 FONT_COLOR_CODE_CLOSE="|r"
 GREEN_FONT_COLOR_CODE="|cff00ff00"
 RED_FONT_COLOR_CODE="|cffff0000"
@@ -170,6 +179,27 @@ eq(categories[2].label,"Minimap & Data Broker","broker category")
 eq(categories[3].label,"Characters","one character category")
 eq(categories[4].label,"Data & Reporting","reporting category")
 eq(options["Accountant Main"].name,"General","general group title")
+-- All settings shortcuts open the registered root category, not a child.
+local cog=frame()
+SC.SettingsButton_OnEnter(cog)
+eq(tooltipOwner,cog,"cog tooltip owner")
+eq(tooltipText,"Open Accountant settings","cog tooltip")
+AccountantFrame:Show()
+SC.OpenSettings()
+eq(openedCategory,101,"cog opens Accountant root")
+eq(AccountantFrame:IsShown(),false,"ledger cannot obscure settings")
+openedCategory=nil
+broker.OnClick(nil,"RightButton")
+eq(openedCategory,101,"minimap right-click opens root")
+openedCategory=nil
+compartment.func(nil,{buttonName="RightButton"})
+eq(openedCategory,101,"compartment right-click opens root")
+SC.OptionsCategoryID=nil
+openedCategory=nil
+SC.OpenSettings()
+eq(openedCategory,101,"legacy AceConfig fallback opens root")
+SC.OptionsCategoryID=101
+
 local general=options["Accountant Main"].args
 local brokerOptions=options["Accountant Minimap"].args
 local charOptions=options["Accountant Characters"].args

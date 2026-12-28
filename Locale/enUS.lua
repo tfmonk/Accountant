@@ -5,6 +5,7 @@ L["%sDrag%s to move this button"] = true
 L["%sLeft-Click%s to open the main window"] = true
 L["%sRight-Click%s to open the config window"] = true
 L["Accountant"] = true
+L["Open Accountant settings"] = true
 L["Accountant allows you to track where your gold is going."] = true
 L["Accountant: Can not merge a character to itself!!"] = true
 L["Accountant: Change to week day "] = true

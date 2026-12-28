@@ -659,10 +659,35 @@ function SC.InitOptions()
 	AceConfig:RegisterOptionsTable("Accountant Minimap", acc_options_minimap)
 	AceConfig:RegisterOptionsTable("Accountant Characters", acc_options_characters)
 	AceConfig:RegisterOptionsTable("Accountant Data Reporting", acc_options_reporting)
-	SC.OptionsFrame = AceConfigDialog:AddToBlizOptions("Accountant Main", L["Accountant"])
+	SC.OptionsFrame, SC.OptionsCategoryID = AceConfigDialog:AddToBlizOptions("Accountant Main", L["Accountant"])
 	AceConfigDialog:AddToBlizOptions("Accountant Minimap", L["Minimap & Data Broker"], L["Accountant"])
 	AceConfigDialog:AddToBlizOptions("Accountant Characters", L["Characters"], L["Accountant"])
 	AceConfigDialog:AddToBlizOptions("Accountant Data Reporting", L["Data & Reporting"], L["Accountant"])
+end
+
+-- Open the registered General settings page from any of the addon shortcuts.
+function SC.OpenSettings()
+	local categoryID = SC.OptionsCategoryID
+	-- Older AceConfig versions may not return the Blizzard category ID.
+	if not categoryID then
+		for _, category in ipairs(SettingsPanel:GetAllCategories()) do
+			if category:GetName() == L["Accountant"] then
+				categoryID = category:GetID()
+				break
+			end
+		end
+	end
+	if categoryID then
+		-- The ledger has HIGH frame strata and could cover the settings panel.
+		AccountantFrame:Hide()
+		Settings.OpenToCategory(categoryID)
+	end
+end
+
+function SC.SettingsButton_OnEnter(button)
+	GameTooltip:SetOwner(button, "ANCHOR_TOP")
+	GameTooltip:SetText(L["Open Accountant settings"])
+	GameTooltip:Show()
 end
 
 --[[ AccountantOptions.lua end
@@ -673,16 +698,10 @@ AddonCompartmentFrame:RegisterAddon({
 	icon = "Interface/AddOns/Accountant/Artwork/AccountantButton.blp",
 	notCheckable = true,
 	func = function(_, menuInputData, _)
-		if  menuInputData.buttonName == "LeftButton" then
-			SC.LeftButton_OnClick();
-		else
-			if  menuInputData.buttonName == "RightButton" then
-				for _, category in ipairs(SettingsPanel:GetAllCategories()) do
-					if category:GetName() == "Accountant" then
-						Settings.OpenToCategory(category:GetID())
-					end
-				end
-			end
+		if menuInputData.buttonName == "LeftButton" then
+			SC.LeftButton_OnClick()
+		elseif menuInputData.buttonName == "RightButton" then
+			SC.OpenSettings()
 		end
 	end
 })
@@ -698,15 +717,9 @@ SC.LDBIcon = LibStub("LibDataBroker-1.1", true) and LibStub("LibDBIcon-1.0", tru
 		icon = SC.artwork_path.."AccountantButton.blp",
 		OnClick = function(_, button) -- fires when a user clicks on the minimap icon
 			if button == "LeftButton" then
-				SC.LeftButton_OnClick();
-			else
-				if button == "RightButton" then
-					for _, category in ipairs(SettingsPanel:GetAllCategories()) do
-						if category:GetName() == "Accountant" then
-							Settings.OpenToCategory(category:GetID())
-						end
-					end
-				end
+				SC.LeftButton_OnClick()
+			elseif button == "RightButton" then
+				SC.OpenSettings()
 			end
 		end,
 		OnTooltipShow = function(tt) -- tooltip that shows when you hover over the minimap icon

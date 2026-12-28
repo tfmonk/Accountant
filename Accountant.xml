@@ -548,6 +548,19 @@
 				</Anchors>
 				<Scripts><OnClick>self:GetParent():Hide();</OnClick></Scripts>
 			</Button>
+			<Button name="$parentSettingsButton">
+				<Size x="20" y="20"/>
+				<Anchors>
+					<Anchor point="RIGHT" relativeTo="$parentCloseButton" relativePoint="LEFT" x="-1" y="0"/>
+				</Anchors>
+				<Scripts>
+					<OnClick>GameTooltip:Hide(); Accountant.OpenSettings();</OnClick>
+					<OnEnter>Accountant.SettingsButton_OnEnter(self);</OnEnter>
+					<OnLeave>if GameTooltip:IsOwned(self) then GameTooltip:Hide(); end</OnLeave>
+				</Scripts>
+				<NormalTexture file="Interface\WorldMap\Gear_64"/>
+				<HighlightTexture file="Interface\WorldMap\Gear_64" alphaMode="ADD"/>
+			</Button>
 			<Button name="$parentTab1" inherits="AccountantTabTemplate" id="1">
 				<Anchors>
 					<Anchor point="BOTTOMLEFT" relativePoint="BOTTOMLEFT" x="13" y="57"/>
