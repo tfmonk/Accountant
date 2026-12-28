@@ -558,8 +558,13 @@
 					<OnEnter>Accountant.SettingsButton_OnEnter(self);</OnEnter>
 					<OnLeave>if GameTooltip:IsOwned(self) then GameTooltip:Hide(); end</OnLeave>
 				</Scripts>
-				<NormalTexture file="Interface\WorldMap\Gear_64"/>
-				<HighlightTexture file="Interface\WorldMap\Gear_64" alphaMode="ADD"/>
+				<!-- Gear_64 is a 2x2 sprite sheet: use only the top-left cog. -->
+				<NormalTexture file="Interface\WorldMap\Gear_64">
+					<TexCoords left="0" right="0.5" top="0" bottom="0.5"/>
+				</NormalTexture>
+				<HighlightTexture file="Interface\WorldMap\Gear_64" alphaMode="ADD">
+					<TexCoords left="0" right="0.5" top="0" bottom="0.5"/>
+				</HighlightTexture>
 			</Button>
 			<Button name="$parentTab1" inherits="AccountantTabTemplate" id="1">
 				<Anchors>

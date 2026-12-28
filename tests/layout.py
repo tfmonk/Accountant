@@ -62,7 +62,11 @@ assert -int(dropdown.attrib["y"]) >= -int(title.attrib["y"]) + 14
 cog = main.find("./ui:Frames/ui:Button[@name='$parentSettingsButton']", NS)
 cog_anchor = cog.find("./ui:Anchors/ui:Anchor", NS)
 assert cog_anchor.attrib == {"point": "RIGHT", "relativeTo": "$parentCloseButton", "relativePoint": "LEFT", "x": "-1", "y": "0"}
-assert cog.find("./ui:NormalTexture", NS).attrib["file"] == r"Interface\WorldMap\Gear_64"
+for state in ["NormalTexture", "HighlightTexture"]:
+    texture = cog.find(f"./ui:{state}", NS)
+    assert texture.attrib["file"] == r"Interface\WorldMap\Gear_64"
+    coords = texture.find("./ui:TexCoords", NS)
+    assert coords.attrib == {"left": "0", "right": "0.5", "top": "0", "bottom": "0.5"}, "show one cog, not the full sprite sheet"
 assert "Accountant.OpenSettings()" in cog.find("./ui:Scripts/ui:OnClick", NS).text
 assert "Accountant.SettingsButton_OnEnter(self)" in cog.find("./ui:Scripts/ui:OnEnter", NS).text
 print("PASS: seven independent tabs, correct visible order, all inside frame, rows and title separated, page controls above tabs, settings cog beside close button")
