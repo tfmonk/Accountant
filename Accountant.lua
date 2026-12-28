@@ -1041,6 +1041,7 @@ function SC.SetLabels()
 		AccountantFrameCacheAmount:Hide()
 
 		Accountant_CharDropDown:Hide()
+		Accountant_CharSearch:Hide()
 		--AccountantScrollFrame:Show()
 		return;
 	end
@@ -1048,6 +1049,7 @@ function SC.SetLabels()
 	AccountantFrameCharacterNext:Hide()
 	AccountantFrameCharacterPage:Hide()
 	Accountant_CharDropDown:Show()
+	Accountant_CharSearch:Show()
 	--AccountantScrollFrame:Hide()
 
 	AccountantFrameCacheBox:Show()
@@ -1462,14 +1464,52 @@ function SC.ToonDropDownList()
 	table.sort(SC.Toons, CompareCharacters)
 end
 
--- Use the retail menu system so long lists are bounded and scrollable,
--- rather than constructing a legacy UIDropDownMenu button for every character.
+-- Search filters the menu only; it must never change the selected character,
+-- faction/realm scope, or ledger totals until the user chooses a result.
+local characterSearch = ""
+
+local function ContainsSearchText(text, term)
+	if text:lower():find(term:lower(), 1, true) then return true end
+	-- WoW's UTF-8 case-insensitive comparator also handles accented names.
+	-- Compare whole characters, rather than slicing through multibyte sequences.
+	if not strcmputf8i or not (text:find("[\128-\255]") or term:find("[\128-\255]")) then return false end
+	local starts, count = {}, 0
+	for index in text:gmatch("()[^\128-\191]") do starts[#starts + 1] = index end
+	starts[#starts + 1] = #text + 1
+	for _ in term:gmatch("[^\128-\191]") do count = count + 1 end
+	for i = 1, #starts - count do
+		if strcmputf8i(text:sub(starts[i], starts[i + count] - 1), term) == 0 then return true end
+	end
+	return false
+end
+
+local function MatchesCharacterSearch(player)
+	local realm, name = player:match("^([^-]+)%-(.+)$")
+	local nameRealm = name and (name.."-"..realm) or player
+	-- Require every nonempty word, allowing queries like "alt tarren mill".
+	-- Match either name format regardless of the display-format preference.
+	for term in characterSearch:gmatch("%S+") do
+		if not ContainsSearchText(player, term) and not ContainsSearchText(nameRealm, term) then return false end
+	end
+	return true
+end
+
+local function ClearCharacterSearch()
+	-- Change the filter before SetText so its OnTextChanged callback does not
+	-- rebuild the menu during a radio response or when the picker is hidden.
+	characterSearch = ""
+	local search = Accountant_CharSearch
+	search:ClearFocus()
+	if search:GetText() ~= "" then search:SetText("") end
+end
+
 local function IsDropdownCharacterSelected(player)
 	return SC.show_toons == player
 end
 
 function SC.CharDropDown_OnClick(player)
 	SC.show_toons = player
+	ClearCharacterSearch()
 	SC.OnShow()
 end
 
@@ -1479,13 +1519,16 @@ function SC.CharDropDown_Init(_, rootDescription)
 		SC.show_toons = SC.AllDropdown
 	end
 
-	-- About twelve visible radio rows, with the rest accessible by scrolling.
-	-- Short lists retain their normal height.
-	if #SC.Toons + 1 > 12 then rootDescription:SetScrollMode(240) end
-	rootDescription:CreateRadio(L["All Chars"], IsDropdownCharacterSelected, SC.CharDropDown_OnClick, SC.AllDropdown)
+	local matches = {}
 	for _, player in ipairs(SC.Toons) do
+		if MatchesCharacterSearch(player) then matches[#matches + 1] = player end
+	end
+	if #matches + 1 > 12 then rootDescription:SetScrollMode(240) end
+	rootDescription:CreateRadio(L["All Chars"], IsDropdownCharacterSelected, SC.CharDropDown_OnClick, SC.AllDropdown)
+	for _, player in ipairs(matches) do
 		rootDescription:CreateRadio(SC.CharacterLabel(player), IsDropdownCharacterSelected, SC.CharDropDown_OnClick, player)
 	end
+	if characterSearch ~= "" and #matches == 0 then rootDescription:CreateTitle(L["No matching characters"]) end
 end
 
 function SC.CharDropDown_Setup()
@@ -1495,12 +1538,46 @@ function SC.CharDropDown_Setup()
 	end
 	local dropdown = Accountant_CharDropDown
 	if not dropdown.accountantMenuReady then
+		-- Keep the current selection visible even when it is filtered out.
+		dropdown:SetSelectionText(function()
+			return SC.show_toons == SC.AllDropdown and L["All Chars"] or SC.CharacterLabel(SC.show_toons)
+		end)
+		local search = Accountant_CharSearch
+		if search.Instructions then search.Instructions:SetText(L["Search name or realm"]) end
 		dropdown:SetupMenu(SC.CharDropDown_Init)
 		dropdown.accountantMenuReady = true
 	else
-		-- Rebuild after an external selection, filter or name-format change.
 		dropdown:GenerateMenu()
 	end
+end
+
+function SC.CharacterSearch_OnTextChanged(search, userInput)
+	local query = (search:GetText() or ""):match("^%s*(.-)%s*$")
+	if query == characterSearch then return end
+	characterSearch = query
+	if not SC.data or not Accountant_CharDropDown.accountantMenuReady then return end
+	local dropdown = Accountant_CharDropDown
+	-- Registering a new description refreshes an already-open native menu.
+	-- Open it on typing so matches are visible without a second click.
+	if userInput and search:IsVisible() and not dropdown:IsMenuOpen() then
+		dropdown:OpenMenu()
+	else
+		dropdown:GenerateMenu()
+	end
+end
+
+function SC.CharacterSearch_OnEnter(search)
+	search:ClearFocus()
+	if SC.data then Accountant_CharDropDown:OpenMenu() end
+end
+
+function SC.CharacterSearch_OnEscape()
+	Accountant_CharDropDown:CloseMenu()
+	ClearCharacterSearch()
+end
+
+function SC.CharacterSearch_OnHide()
+	ClearCharacterSearch()
 end
 
 function SC.SetRealmFirst(value)

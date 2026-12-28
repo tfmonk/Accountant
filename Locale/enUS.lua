@@ -138,3 +138,5 @@ L["Merge Accountant data from %s into %s? The source character is retained."] = 
 L["Data & Reporting"] = true
 L["Reporting"] = true
 L["Clear all data"] = true
+L["Search name or realm"] = true
+L["No matching characters"] = true

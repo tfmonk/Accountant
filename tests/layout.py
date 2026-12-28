@@ -60,6 +60,16 @@ dropdown_button = main.find("./ui:Frames/ui:DropdownButton[@name='Accountant_Cha
 assert dropdown_button.attrib["inherits"] == "WowStyle1DropdownTemplate", "retail native scrolling menu"
 dropdown = dropdown_button.find("./ui:Anchors/ui:Anchor/ui:Offset/ui:AbsDimension", NS)
 assert -int(dropdown.attrib["y"]) >= -int(title.attrib["y"]) + 14
+search = main.find("./ui:Frames/ui:EditBox[@name='Accountant_CharSearch']", NS)
+assert search.attrib["inherits"] == "SearchBoxTemplate" and search.attrib["autoFocus"] == "false"
+search_anchor = search.find("./ui:Anchors/ui:Anchor", NS)
+assert search_anchor.attrib["relativeTo"] == "Accountant_CharDropDown"
+assert search_anchor.attrib["point"] == "LEFT" and search_anchor.attrib["relativePoint"] == "RIGHT"
+search_width = int(search.find("./ui:Size", NS).attrib["x"])
+dropdown_width = int(dropdown_button.find("./ui:Size/ui:AbsDimension", NS).attrib["x"])
+assert int(dropdown.attrib["x"]) + dropdown_width + int(search_anchor.attrib["x"]) + search_width <= width, "search and dropdown fit inside frame"
+assert "Accountant.CharacterSearch_OnTextChanged" in search.find("./ui:Scripts/ui:OnTextChanged", NS).text
+
 # The gear belongs in the header, immediately left of the close button.
 cog = main.find("./ui:Frames/ui:Button[@name='$parentSettingsButton']", NS)
 cog_anchor = cog.find("./ui:Anchors/ui:Anchor", NS)

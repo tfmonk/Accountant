@@ -361,6 +361,18 @@
 					</Anchor>
 				</Anchors>
 			</DropdownButton>
+			<EditBox name="Accountant_CharSearch" inherits="SearchBoxTemplate" autoFocus="false" hidden="false" letters="64">
+				<Size x="200" y="22"/>
+				<Anchors>
+					<Anchor point="LEFT" relativeTo="Accountant_CharDropDown" relativePoint="RIGHT" x="12" y="0"/>
+				</Anchors>
+				<Scripts>
+					<OnTextChanged inherit="append">Accountant.CharacterSearch_OnTextChanged(self, userInput);</OnTextChanged>
+					<OnEnterPressed inherit="append">Accountant.CharacterSearch_OnEnter(self);</OnEnterPressed>
+					<OnEscapePressed inherit="append">Accountant.CharacterSearch_OnEscape();</OnEscapePressed>
+					<OnHide inherit="append">Accountant.CharacterSearch_OnHide();</OnHide>
+				</Scripts>
+			</EditBox>
 			<Frame name="AccountantMoneyTotal">
 				<Anchors>
 					<Anchor point="TOP" relativeTo="Accountant_CharDropDown" relativePoint="BOTTOM">

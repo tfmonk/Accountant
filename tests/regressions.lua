@@ -103,13 +103,46 @@ for i=1,7 do
     _G["AccountantFrameTab"..i]=tab
 end
 Accountant_CharDropDown=frame()
+Accountant_CharSearch=frame()
+Accountant_CharSearch.Instructions=frame()
+function Accountant_CharSearch:ClearFocus() self.focus=false end
+function Accountant_CharSearch:SetText(text)
+    self.text=text
+    if Accountant and Accountant.CharacterSearch_OnTextChanged then
+        Accountant.CharacterSearch_OnTextChanged(self,false)
+    end
+end
+function Accountant_CharSearch:Hide()
+    local wasShown=self.shown
+    self.shown=false
+    if wasShown and Accountant and Accountant.CharacterSearch_OnHide then Accountant.CharacterSearch_OnHide() end
+end
+local function typeCharacterSearch(text)
+    Accountant_CharSearch.focus=true
+    Accountant_CharSearch.text=text
+    Accountant.CharacterSearch_OnTextChanged(Accountant_CharSearch,true)
+end
+-- WoW provides this UTF-8 case-insensitive comparator; exercise the non-ASCII
+-- search path with a representative accented character in the mock.
+function strcmputf8i(a,b)
+    local function fold(s) return s:lower():gsub("Ä","ä") end
+    return fold(a)==fold(b) and 0 or 1
+end
 local dropdownEntries={}
 local function refreshDropdownText(dropdown)
     dropdown.value=nil
     for _, entry in ipairs(dropdownEntries) do
-        if entry.isSelected(entry.value) then dropdown.value=entry.value; break end
+        if entry.isSelected and entry.isSelected(entry.value) then dropdown.value=entry.value; break end
     end
+    dropdown.label=dropdown.selectionText and dropdown.selectionText() or dropdown.value
 end
+function Accountant_CharDropDown:SetSelectionText(func) self.selectionText=func end
+function Accountant_CharDropDown:IsMenuOpen() return self.menuOpen or false end
+function Accountant_CharDropDown:OpenMenu()
+    self:GenerateMenu()
+    self.menuOpen=true
+end
+function Accountant_CharDropDown:CloseMenu() self.menuOpen=false end
 function Accountant_CharDropDown:GenerateMenu()
     dropdownEntries={}
     self.scrollExtent=nil
@@ -119,6 +152,7 @@ function Accountant_CharDropDown:GenerateMenu()
     function root:CreateRadio(text, isSelected, select, value)
         table.insert(dropdownEntries,{text=text,isSelected=isSelected,select=select,value=value})
     end
+    function root:CreateTitle(text) table.insert(dropdownEntries,{text=text,title=true}) end
     self.generator(self,root)
     refreshDropdownText(self)
 end
@@ -130,6 +164,7 @@ local function selectDropdownCharacter(key)
     for _, entry in ipairs(dropdownEntries) do
         if entry.value==key then
             entry.select(entry.value)
+            Accountant_CharDropDown:CloseMenu()
             refreshDropdownText(Accountant_CharDropDown)
             return
         end
@@ -326,17 +361,53 @@ eq(dropdownEntries[#dropdownEntries].value,"Silvermoon-Hero","last character rem
 selectDropdownCharacter("Silvermoon-Alt65")
 eq(SC.show_toons,"Silvermoon-Alt65","last page character selected via menu data")
 eq(Accountant_CharDropDown.value,"Silvermoon-Alt65","dropdown selected label updated")
+typeCharacterSearch("  ALT6 silvermoon  ")
+eq(Accountant_CharDropDown:IsMenuOpen(),true,"typing opens native results")
+eq(#dropdownEntries,7,"case-insensitive search matches name and realm words")
+eq(Accountant_CharDropDown.scrollExtent,nil,"short filtered results are compact")
+eq(dropdownEntries[2].value,"Silvermoon-Alt60","search retains realm-then-name ordering")
+eq(SC.show_toons,"Silvermoon-Alt65","typing leaves current character selected")
+typeCharacterSearch("connected")
+eq(#dropdownEntries,2,"realm-only search matches connected realm")
+eq(dropdownEntries[2].value,"ConnectedRealm-Hero","realm search uses legacy key")
+eq(Accountant_CharDropDown.label,"Alt65-Silvermoon","selection label retained when hidden by search")
+typeCharacterSearch("not-present[%")
+eq(#dropdownEntries,2,"All Chars plus no-results notice")
+eq(dropdownEntries[2].text,"No matching characters","literal special characters safe")
+eq(SC.show_toons,"Silvermoon-Alt65","no results do not change selection")
+typeCharacterSearch("hero-other")
+eq(dropdownEntries[2].value,"Other-Hero","name-realm search works")
 selectDropdownCharacter("Other-Hero")
+eq(Accountant_CharSearch:GetText(),"","selection clears filter")
+eq(Accountant_CharDropDown.label,"Hero-Other","selection label updated")
+Accountant_CharDropDown:OpenMenu()
+eq(#dropdownEntries,70,"reopening after selection shows all characters")
 eq(SC.show_toons,"Other-Hero","cross-realm character selected")
 SC.SetAllRealms(false)
 eq(SC.show_toons,SC.AllDropdown,"disabling all realms clears an out-of-scope selection")
 eq(Accountant_CharDropDown.value,SC.AllDropdown,"filtered selection label updated")
 eq(#dropdownEntries,68,"realm filter still applies to long menu")
 eq(Accountant_CharDropDown.scrollExtent,240,"a long single-realm menu also scrolls")
+typeCharacterSearch("Other")
+eq(dropdownEntries[2].text,"No matching characters","search cannot bypass realm filter")
+SC.CharacterSearch_OnEscape()
+eq(Accountant_CharSearch:GetText(),"","escape clears search")
+eq(Accountant_CharDropDown:IsMenuOpen(),false,"escape closes results")
+Accountant_SaveData["Silvermoon-Älpha"]=record(0,"Alliance","12/28/26")
+typeCharacterSearch("älP")
+eq(dropdownEntries[2].value,"Silvermoon-Älpha","accented names match case-insensitively")
+Accountant_SaveData["Silvermoon-Älpha"]=nil
+SC.SetRealmFirst(true)
+typeCharacterSearch("Alt01-Silver")
+eq(dropdownEntries[2].value,"Silvermoon-Alt01","search accepts name-realm even with realm-first display")
+eq(dropdownEntries[2].text,"Silvermoon-Alt01","results respect display format")
+SC.SetRealmFirst(false)
 SC.current_tab=5
 SC.ShowValues()
 eq(SC.GetCashForAllToons(false),170000,"65 extra characters do not zero the totals")
 eq(AccountantFrameCharacterPage.text,"1 / 5","first page")
+eq(Accountant_CharSearch:IsShown(),false,"search hidden on all chars ledger")
+eq(Accountant_CharSearch:GetText(),"","switching tabs clears search")
 eq(AccountantFrameRow1Title.text,"Hero-ConnectedRealm","sort by realm first")
 eq(AccountantFrameRow2Title.text,"Alt01-Silvermoon","then by character name")
 eq(AccountantFrameRow3Title.text,"Alt02-Silvermoon","stable alphabetic name order")
