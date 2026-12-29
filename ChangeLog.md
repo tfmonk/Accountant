@@ -36,6 +36,7 @@
 
 ### Settings and character management
 
+- Added a Support section below About in General settings, with a copyable GitHub issues URL for support, bug reports and feature requests.
 - Consolidated settings into General, Minimap & Data Broker, Characters, and Data & Reporting. Removed duplicate legacy subcategories and grouped all character display, removal and merge settings together.
 - Standardized the reporting-period dropdown and inline help to match the Start of Week dropdown.
 - Added explicit confirmation for character removal and merging. The remove, merge-from and merge-to selectors start blank when settings are opened and reset when an action is requested, confirmed or cancelled. Confirmations store the exact character keys, preventing a shifted list from changing the intended target.

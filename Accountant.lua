@@ -393,6 +393,25 @@ local acc_main_options = {
 				},
 			},
 		},
+		confsupport = {
+			name = L["Support"],
+			order = 60, type = "group", inline = true,
+			args = {
+				confsupportdesc = {
+					order = 1, type = "description", width = "full",
+					name = L["For support, bug reports or feature requests, please raise an issue on GitHub. Copy the address below into your browser."],
+					cmdHidden = true,
+				},
+				confsupporturl = {
+					order = 2, type = "input", width = "full",
+					name = L["GitHub issues URL"],
+					get = function() return "https://github.com/tfmonk/Accountant/issues" end,
+					-- This field is copyable, not a saved preference.
+					set = function() end,
+					cmdHidden = true,
+				},
+			},
+		},
 	},
 }
 

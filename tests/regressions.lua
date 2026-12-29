@@ -307,6 +307,23 @@ eq(openedCategory,101,"legacy AceConfig fallback opens root")
 SC.OptionsCategoryID=101
 
 local general=options["Accountant Main"].args
+-- Support is a boxed General section after About, not a saved setting.
+do
+    local support=general.confsupport
+    eq(support.name,"Support","support group title")
+    eq(support.type,"group","support group")
+    eq(support.inline,true,"inline support box")
+    assert(support.order>general.confinfodesc.order,"support follows About")
+    local help=support.args.confsupportdesc
+    assert(help.name:find("raise an issue on GitHub",1,true),"support directs users to GitHub")
+    local url=support.args.confsupporturl
+    eq(url.type,"input","support URL is copyable")
+    eq(url.width,"full","support URL fits settings")
+    eq(url.get(),"https://github.com/tfmonk/Accountant/issues","correct support URL")
+    url.set(nil,"https://example.com")
+    eq(url.get(),"https://github.com/tfmonk/Accountant/issues","URL cannot be changed")
+    eq(player.options.confsupporturl,nil,"support does not write a preference")
+end
 -- Cache inputs keep raw values separate from denomination labels. Switching
 -- icons with the window open must not discard an unsubmitted amount.
 do
