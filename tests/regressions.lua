@@ -442,6 +442,7 @@ SC.Tab_OnClick(AccountantFrameTab6)
 eq(SC.current_tab,6,"click month retains persisted ID")
 eq(AccountantFrameOut:GetText(),"Expenditure","singular expenditure column heading")
 eq(AccountantFrameTotalOut:GetText(),"Expenditure:","singular expenditure summary label")
+eq(AccountantFrameMoneyTotal:GetText(),"Total Gold:","total gold colon has no extra spacing")
 eq(AccountantFrameTab6.borderColor[1],1,"selected tab gets gold border")
 eq(AccountantFrameExtra:GetText(),"Tracking since:","partial month label")
 eq(AccountantFrameExtraValue:GetText(),"2026-12-28","partial month tracking date")
@@ -688,6 +689,7 @@ SC.current_tab=5
 eq(SC.TabMode(),nil,"legacy all chars tab ID preserved")
 SC.ShowValues()
 eq(AccountantFrameExtra:GetText(),"","all chars clears period label for pagination")
+eq(AccountantFrameMoneyTotal:GetText(),"Total Gold:","All Chars total gold colon has no extra spacing")
 eq(AccountantFrameExtraValue:GetText(),"","all chars clears period date for pagination")
 for i=1,3 do
     for _,r in pairs(currencyRegions(summaryAnchors[i])) do

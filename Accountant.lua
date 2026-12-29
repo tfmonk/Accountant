@@ -989,6 +989,7 @@ function SC.RegisterEvents(self)
 end
 
 function SC.SetLabels()
+	local totalGoldLabel = L["Total Gold "]:gsub("%s+$", "")..":"
 
 	local tt_str = ""
 	local tmpstr = ""
@@ -1052,7 +1053,7 @@ function SC.SetLabels()
 		SC.SetSummaryCash(AccountantFrameTotalOutValue, nil)
 		SC.SetSummaryCash(AccountantFrameTotalWarbandValue, nil)
 		SC.SetSummaryCash(AccountantFrameTotalFlowValue, nil)
-		AccountantFrameMoneyTotal:SetText(L["Total Gold "]..":");
+		AccountantFrameMoneyTotal:SetText(totalGoldLabel);
 		--AccountantFrameResetButton:Hide();
 		AccountantFrameCacheBox:Hide()
 		AccountantFrameCacheAmount:Hide()
@@ -1072,7 +1073,7 @@ function SC.SetLabels()
 	AccountantFrameCacheBox:Show()
 	AccountantFrameCacheAmount:Show()
 
-	AccountantFrameMoneyTotal:SetText(L["Total Gold "]..":");
+	AccountantFrameMoneyTotal:SetText(totalGoldLabel);
 	--AccountantFrameMoneyTotal:SetText("Total ".."("..id.."):");
 
 	AccountantFrameSource:SetText(L["Source"]);
