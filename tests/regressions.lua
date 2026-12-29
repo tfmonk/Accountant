@@ -315,7 +315,7 @@ do
     eq(support.inline,true,"inline support box")
     assert(support.order>general.confinfodesc.order,"support follows About")
     local help=support.args.confsupportdesc
-    assert(help.name:find("raise an issue on GitHub",1,true),"support directs users to GitHub")
+    eq(help.name,"For support, bug reports or feature requests, please raise an issue on GitHub. Copy the address below into your browser.","support wording unchanged with short locale key")
     local url=support.args.confsupporturl
     eq(url.type,"input","support URL is copyable")
     eq(url.width,"full","support URL fits settings")
@@ -1098,7 +1098,7 @@ do
     local seen={}
     local keys={
         "Support",
-        "For support, bug reports or feature requests, please raise an issue on GitHub. Copy the address below into your browser.",
+        "Support instructions",
         "GitHub issues URL",
     }
     for file in manifest:gmatch('<Script file="([^"]+)"') do

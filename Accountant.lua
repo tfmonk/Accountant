@@ -399,7 +399,7 @@ local acc_main_options = {
 			args = {
 				confsupportdesc = {
 					order = 1, type = "description", width = "full",
-					name = L["For support, bug reports or feature requests, please raise an issue on GitHub. Copy the address below into your browser."],
+					name = L["Support instructions"],
 					cmdHidden = true,
 				},
 				confsupporturl = {

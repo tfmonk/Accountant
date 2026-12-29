@@ -123,7 +123,7 @@ L["Display Realm-Name instead of Name-Realm. Characters are still sorted by real
 L["General"] = true
 L["About"] = true
 L["Support"] = true
-L["For support, bug reports or feature requests, please raise an issue on GitHub. Copy the address below into your browser."] = true
+L["Support instructions"] = "For support, bug reports or feature requests, please raise an issue on GitHub. Copy the address below into your browser."
 L["GitHub issues URL"] = true
 L["Hide login message"] = true
 L["Minimap & Data Broker"] = true
