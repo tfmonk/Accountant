@@ -377,6 +377,50 @@ for _, amount in ipairs({12345,-12345,0}) do
 end
 general.confcoinicons.set(nil,true)
 eq(general.confcoinicons.get(),true,"coin icons can be restored")
+-- Compact currency layout in both monetary columns: exact same positions
+-- for large, small, missing and zero amounts, in both display modes.
+do
+    local expected = {[-86]=74,[-73]=12,[-52]=19,[-39]=12,[-18]=19,[-5]=12}
+    for i=1,15 do
+        for _, field in ipairs({"In","Out"}) do
+            local anchor = _G["AccountantFrameRow"..i..field]
+            SC.SetTableCash(anchor, 367928926)
+            local regions = currencyRegions(anchor)
+            local count=0
+            for x,r in pairs(regions) do
+                count=count+1
+                eq(r.size[1],expected[x],"table number/suffix has fixed width")
+                eq(r.point[1],"RIGHT","table amount right anchored")
+                eq(r.point[3],"RIGHT","table amount uses cell edge")
+                eq(r.point[5],0,"table amount centered vertically")
+                eq(r.justifyH,"RIGHT","table digits right justified")
+                assert(x-r.size[1]>=-163 and x<=-5,"amount fits narrower All Chars cell")
+            end
+            eq(count,6,"six currency fields per table cell")
+            eq(plain(regions[-86]),"36,792","large gold total")
+            eq(plain(regions[-52]),"89","silver aligned")
+            eq(plain(regions[-18]),"26","copper aligned")
+            assert(regions[-73]:GetText():find("UI%-GoldIcon"),"table icon mode")
+            SC.SetTableCash(anchor,30)
+            eq(plain(regions[-18]),"30","copper-only amount stays in copper column")
+            for _,x in ipairs({-86,-73,-52,-39}) do eq(regions[x]:GetText(),"","no stale denominations") end
+            SC.SetTableCash(anchor,0)
+            for _,r in pairs(regions) do eq(r:GetText(),"","zero transaction remains blank") end
+            SC.SetTableCash(anchor,0,true)
+            eq(plain(regions[-18]),"0","zero character balance is displayed")
+            SC.SetTableCash(anchor,nil)
+            for _,r in pairs(regions) do eq(r:GetText(),"","clear all amount regions") end
+        end
+    end
+    general.confcoinicons.set(nil,false)
+    SC.SetTableCash(AccountantFrameRow1In,12345)
+    local regions=currencyRegions(AccountantFrameRow1In)
+    eq(plain(regions[-73]),"g","letter mode stays at gold edge")
+    eq(plain(regions[-39]),"s","letter mode stays at silver edge")
+    eq(plain(regions[-5]),"c","letter mode stays at copper edge")
+    general.confcoinicons.set(nil,true)
+    SC.SetTableCash(AccountantFrameRow1In,nil)
+end
 local brokerDisplay=options["Accountant Minimap"].args.display
 assert(brokerDisplay.type=="group" and brokerDisplay.inline==true,"broker options use boxed inline layout")
 local brokerOptions=brokerDisplay.args
@@ -467,6 +511,7 @@ SC.Tab_OnClick(AccountantFrameTab6)
 eq(AccountantFrameExtraValue:GetText(),"28/12/2026","UK tracking-since display")
 SC.Tab_OnClick(AccountantFrameTab5)
 eq(AccountantFrameRow1Out:GetText(),"25/12/2026","UK last-seen date in All Chars")
+for _,r in pairs(currencyRegions(AccountantFrameRow1Out)) do eq(r:GetText(),"","date replaces currency cleanly") end
 dateOption.set(nil,3)
 SC.ShowValues()
 eq(AccountantFrameRow1Out:GetText(),"12/25/2026","US last-seen date in All Chars")
@@ -556,6 +601,12 @@ SC.ChangeCharacterPage(4)
 eq(AccountantFrameCharacterPage.text,"5 / 5","last page")
 eq(AccountantFrameCharacterNext.enabled,false,"last page next button disabled")
 eq(AccountantFrameRow8Title.text,"","unused last page row cleared")
+for _,r in pairs(currencyRegions(AccountantFrameRow8In)) do eq(r:GetText(),"","unused page balance cleared") end
+for i=1,15 do
+    for _,r in pairs(currencyRegions(_G["AccountantFrameRow"..i.."Out"])) do
+        eq(r:GetText(),"","All Chars date cell has no stale expenditure")
+    end
+end
 local lastPageCharacter = AccountantFrameRow1.characterKey
 SC.SelectCharacterRow(AccountantFrameRow1)
 eq(SC.show_toons,lastPageCharacter,"select a character directly from paginated rows")
@@ -563,6 +614,23 @@ selectDropdownCharacter(SC.AllDropdown)
 SC.current_tab=1
 SC.ShowValues()
 eq(AccountantFrameCharacterPage:IsShown(),false,"page controls hidden outside character tab")
+do
+    local _,_,amounts=SC.GetDetailForToons(SC.TabMode(),true)
+    for key,amount in pairs(amounts) do
+        local idx=SC.data[key].InPos
+        for _,field in ipairs({"In","Out"}) do
+            local anchor=_G["AccountantFrameRow"..idx..field]
+            eq(anchor:GetText(),"","ledger replaces single-string currency")
+            local regions=currencyRegions(anchor)
+            if amount[field]~=0 then
+                local _,_,_,_,copper=SC.NiceCash(amount[field],true,false)
+                eq(tonumber(plain(regions[-18])),copper,"ledger draws the correct copper digits")
+            else
+                for _,r in pairs(regions) do eq(r:GetText(),"","empty ledger rows clear old values") end
+            end
+        end
+    end
+end
 
 -- Rapid player money changes must never be netted together or recorded twice.
 flush()

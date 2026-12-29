@@ -50,24 +50,46 @@ def grid_texture(parent, name, dimension):
     return [anchor.attrib for anchor in texture.findall("./ui:Anchors/ui:Anchor", NS)]
 
 assert grid_texture(row_template, "RowDivider", "y") == [
-    {"point": "LEFT", "relativePoint": "TOPLEFT", "x": "5", "y": "0"},
-    {"point": "RIGHT", "relativePoint": "TOPRIGHT", "x": "5", "y": "0"},
+    {"point": "LEFT", "relativePoint": "TOPLEFT", "x": "1", "y": "0"},
+    {"point": "RIGHT", "relativePoint": "TOPRIGHT", "x": "9", "y": "0"},
 ]
 for name, column, header in [
     ("Source", "$parentTitle", "$parentSource"),
     ("Revenue", "$parentIn", "$parentIn"),
 ]:
     assert grid_texture(row_template, name + "Divider", "x") == [
-        {"point": "TOP", "relativeTo": column, "relativePoint": "TOPRIGHT", "x": "0", "y": "2"},
-        {"point": "BOTTOM", "relativeTo": column, "relativePoint": "BOTTOMRIGHT", "x": "0", "y": "-4"},
+        {"point": "TOP", "relativeTo": column, "relativePoint": "TOPRIGHT", "x": "0", "y": "3"},
+        {"point": "BOTTOM", "relativeTo": column, "relativePoint": "BOTTOMRIGHT", "x": "0", "y": "-3"},
     ]
     assert grid_texture(main, name + "HeaderDivider", "x") == [
-        {"point": "TOP", "relativeTo": header, "relativePoint": "TOPRIGHT", "x": "0", "y": "0"},
+        {"point": "TOP", "relativeTo": header, "relativePoint": "TOPRIGHT", "x": "0", "y": "2"},
         {"point": "BOTTOM", "relativeTo": header, "relativePoint": "BOTTOMRIGHT", "x": "0", "y": "0"},
     ]
-assert int(row_size.attrib["x"]) + 20 <= width, "horizontal grid fits frame"
-assert int(row_size.attrib["y"]) + 1 == 14 + 2 + 4, "vertical rules span the row and gap"
-assert last_row_bottom + 1 < tabs_top, "grid ends above tabs"
+# Outer border joins all internal rules, including the last row and header.
+left = int(row.attrib["x"]) + 1
+right = int(row.attrib["x"]) + int(row_size.attrib["x"]) + 9
+header = main.find("./ui:Layers/ui:Layer/ui:FontString[@name='$parentSource']", NS)
+header_offset = header.find("./ui:Anchors/ui:Anchor/ui:Offset/ui:AbsDimension", NS)
+top = int(header_offset.attrib["y"]) + 2
+bottom = -(last_row_bottom + 1)
+for name, y in [("TableTopEdge", top), ("TableBottomEdge", bottom)]:
+    assert grid_texture(main, name, "y") == [
+        {"point": "LEFT", "relativePoint": "TOPLEFT", "x": str(left), "y": str(y)},
+        {"point": "RIGHT", "relativePoint": "TOPLEFT", "x": str(right), "y": str(y)},
+    ]
+for name, x in [("TableLeftEdge", left), ("TableRightEdge", right)]:
+    assert grid_texture(main, name, "x") == [
+        {"point": "TOP", "relativePoint": "TOPLEFT", "x": str(x), "y": str(top)},
+        {"point": "BOTTOM", "relativePoint": "TOPLEFT", "x": str(x), "y": str(bottom)},
+    ]
+assert 0 < left < right < width, "outer grid fits frame"
+assert int(header_offset.attrib["x"]) - left == 4, "left edge has padding"
+assert right - (int(header_offset.attrib["x"]) + int(row_size.attrib["x"])) == 4, "right edge has padding"
+text_offset = row_template.find("./ui:Layers/ui:Layer/ui:FontString[@name='$parentTitle']/ui:Anchors/ui:Anchor/ui:Offset/ui:AbsDimension", NS)
+text_size = row_template.find("./ui:Layers/ui:Layer/ui:FontString[@name='$parentTitle']/ui:Size/ui:AbsDimension", NS)
+assert int(row_size.attrib["y"]) + 1 == int(text_size.attrib["y"]) + 6, "vertical rules span the row and gap"
+assert -int(text_offset.attrib["y"]) + int(text_size.attrib["y"]) / 2 == (int(row_size.attrib["y"]) + 1) / 2, "text centered vertically in row"
+assert -bottom < tabs_top, "grid ends above tabs"
 
 # Pagination is visible on All Chars only, in a centered row between the
 # bottom of the ledger and the top of the tabs.

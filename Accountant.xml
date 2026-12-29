@@ -53,7 +53,7 @@
 					<Anchors>
 						<Anchor point="TOPLEFT" relativePoint="TOPLEFT">
 							<Offset>
-								<AbsDimension x="5" y="-2" />
+								<AbsDimension x="5" y="-3" />
 							</Offset>
 						</Anchor>
 					</Anchors>
@@ -87,24 +87,24 @@
 				<Texture parentKey="RowDivider">
 					<Size y="1"/>
 					<Anchors>
-						<Anchor point="LEFT" relativePoint="TOPLEFT" x="5" y="0"/>
-						<Anchor point="RIGHT" relativePoint="TOPRIGHT" x="5" y="0"/>
+						<Anchor point="LEFT" relativePoint="TOPLEFT" x="1" y="0"/>
+						<Anchor point="RIGHT" relativePoint="TOPRIGHT" x="9" y="0"/>
 					</Anchors>
 					<Color r="1" g="1" b="1" a="0.13"/>
 				</Texture>
 				<Texture parentKey="SourceDivider">
 					<Size x="1"/>
 					<Anchors>
-						<Anchor point="TOP" relativeTo="$parentTitle" relativePoint="TOPRIGHT" x="0" y="2"/>
-						<Anchor point="BOTTOM" relativeTo="$parentTitle" relativePoint="BOTTOMRIGHT" x="0" y="-4"/>
+						<Anchor point="TOP" relativeTo="$parentTitle" relativePoint="TOPRIGHT" x="0" y="3"/>
+						<Anchor point="BOTTOM" relativeTo="$parentTitle" relativePoint="BOTTOMRIGHT" x="0" y="-3"/>
 					</Anchors>
 					<Color r="1" g="1" b="1" a="0.13"/>
 				</Texture>
 				<Texture parentKey="RevenueDivider">
 					<Size x="1"/>
 					<Anchors>
-						<Anchor point="TOP" relativeTo="$parentIn" relativePoint="TOPRIGHT" x="0" y="2"/>
-						<Anchor point="BOTTOM" relativeTo="$parentIn" relativePoint="BOTTOMRIGHT" x="0" y="-4"/>
+						<Anchor point="TOP" relativeTo="$parentIn" relativePoint="TOPRIGHT" x="0" y="3"/>
+						<Anchor point="BOTTOM" relativeTo="$parentIn" relativePoint="BOTTOMRIGHT" x="0" y="-3"/>
 					</Anchors>
 					<Color r="1" g="1" b="1" a="0.13"/>
 				</Texture>
@@ -229,7 +229,7 @@
 				<Texture parentKey="SourceHeaderDivider">
 					<Size x="1"/>
 					<Anchors>
-						<Anchor point="TOP" relativeTo="$parentSource" relativePoint="TOPRIGHT" x="0" y="0"/>
+						<Anchor point="TOP" relativeTo="$parentSource" relativePoint="TOPRIGHT" x="0" y="2"/>
 						<Anchor point="BOTTOM" relativeTo="$parentSource" relativePoint="BOTTOMRIGHT" x="0" y="0"/>
 					</Anchors>
 					<Color r="1" g="1" b="1" a="0.13"/>
@@ -237,8 +237,41 @@
 				<Texture parentKey="RevenueHeaderDivider">
 					<Size x="1"/>
 					<Anchors>
-						<Anchor point="TOP" relativeTo="$parentIn" relativePoint="TOPRIGHT" x="0" y="0"/>
+						<Anchor point="TOP" relativeTo="$parentIn" relativePoint="TOPRIGHT" x="0" y="2"/>
 						<Anchor point="BOTTOM" relativeTo="$parentIn" relativePoint="BOTTOMRIGHT" x="0" y="0"/>
+					</Anchors>
+					<Color r="1" g="1" b="1" a="0.13"/>
+				</Texture>
+				<!-- Outer grid: 4-unit side padding, 2-unit header padding, bottom of final row pitch. -->
+				<Texture parentKey="TableTopEdge">
+					<Size y="1"/>
+					<Anchors>
+						<Anchor point="LEFT" relativePoint="TOPLEFT" x="16" y="-148"/>
+						<Anchor point="RIGHT" relativePoint="TOPLEFT" x="512" y="-148"/>
+					</Anchors>
+					<Color r="1" g="1" b="1" a="0.13"/>
+				</Texture>
+				<Texture parentKey="TableBottomEdge">
+					<Size y="1"/>
+					<Anchors>
+						<Anchor point="LEFT" relativePoint="TOPLEFT" x="16" y="-464"/>
+						<Anchor point="RIGHT" relativePoint="TOPLEFT" x="512" y="-464"/>
+					</Anchors>
+					<Color r="1" g="1" b="1" a="0.13"/>
+				</Texture>
+				<Texture parentKey="TableLeftEdge">
+					<Size x="1"/>
+					<Anchors>
+						<Anchor point="TOP" relativePoint="TOPLEFT" x="16" y="-148"/>
+						<Anchor point="BOTTOM" relativePoint="TOPLEFT" x="16" y="-464"/>
+					</Anchors>
+					<Color r="1" g="1" b="1" a="0.13"/>
+				</Texture>
+				<Texture parentKey="TableRightEdge">
+					<Size x="1"/>
+					<Anchors>
+						<Anchor point="TOP" relativePoint="TOPLEFT" x="512" y="-148"/>
+						<Anchor point="BOTTOM" relativePoint="TOPLEFT" x="512" y="-464"/>
 					</Anchors>
 					<Color r="1" g="1" b="1" a="0.13"/>
 				</Texture>

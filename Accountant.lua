@@ -1002,8 +1002,8 @@ function SC.SetLabels()
 		row.characterKey = nil
 		row:EnableMouse(false)
 		getglobal("AccountantFrameRow"..i.."Title"):SetText("");
-		getglobal("AccountantFrameRow"..i.."In"):SetText("");
-		getglobal("AccountantFrameRow"..i.."Out"):SetText("");
+		SC.SetTableCash(getglobal("AccountantFrameRow"..i.."In"), nil);
+		SC.SetTableCash(getglobal("AccountantFrameRow"..i.."Out"), nil);
 	end
 
 --[[
@@ -2156,14 +2156,22 @@ end
 -- The summary value anchors are each 180 UI units wide. Give every
 -- denomination separate number and suffix regions so proportional glyphs,
 -- texture widths and signs cannot shift the neighboring denominations.
-local summaryCashRows = {}
+local cashRows = {}
 local summaryDenominations = {
 	{letter="g", icon="Gold", color="|cFFFFFF00", suffixX=-78, numberX=-91, numberWidth=89},
 	{letter="s", icon="Silver", color="|cFFCCCCCC", suffixX=-39, numberX=-52, numberWidth=24},
 	{letter="c", icon="Copper", color="|cFFFF6600", suffixX=0, numberX=-13, numberWidth=24},
 }
 
-local function SummaryCashRegion(anchor, x, width)
+-- Table cells are narrower than the summary. Use a compact 155-unit
+-- denomination layout with a five-unit right inset, including All Chars.
+local tableDenominations = {
+	{letter="g", icon="Gold", color="|cFFFFFF00", suffixX=-68, numberX=-81, numberWidth=74},
+	{letter="s", icon="Silver", color="|cFFCCCCCC", suffixX=-34, numberX=-47, numberWidth=19},
+	{letter="c", icon="Copper", color="|cFFFF6600", suffixX=0, numberX=-13, numberWidth=19},
+}
+
+local function CashRegion(anchor, x, width)
 	local region = AccountantFrame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
 	region:SetSize(width, 12)
 	region:SetJustifyH("RIGHT")
@@ -2173,20 +2181,20 @@ local function SummaryCashRegion(anchor, x, width)
 	return region
 end
 
-function SC.SetSummaryCash(anchor, value, showSign)
+local function SetCashRegions(anchor, value, showSign, denominations, inset)
 	-- Keep the original fixed-size FontString as the alignment anchor.
 	anchor:SetText("")
-	local row = summaryCashRows[anchor]
+	local row = cashRows[anchor]
 	if not row then
 		if value == nil then return end
 		row = {}
-		for i, denomination in ipairs(summaryDenominations) do
+		for i, denomination in ipairs(denominations) do
 			row[i] = {
-				number = SummaryCashRegion(anchor, denomination.numberX, denomination.numberWidth),
-				suffix = SummaryCashRegion(anchor, denomination.suffixX, 12),
+				number = CashRegion(anchor, denomination.numberX - inset, denomination.numberWidth),
+				suffix = CashRegion(anchor, denomination.suffixX - inset, 12),
 			}
 		end
-		summaryCashRows[anchor] = row
+		cashRows[anchor] = row
 	end
 
 	local texts = {}
@@ -2205,7 +2213,7 @@ function SC.SetSummaryCash(anchor, value, showSign)
 
 	local options = Accountant_SaveData and Accountant_SaveData[SC.player] and Accountant_SaveData[SC.player].options
 	local icons = options and options.coinicons ~= false
-	for i, denomination in ipairs(summaryDenominations) do
+	for i, denomination in ipairs(denominations) do
 		local number, suffix = "", ""
 		if texts[i] then
 			number = denomination.color..texts[i]..FONT_COLOR_CODE_CLOSE
@@ -2221,6 +2229,15 @@ function SC.SetSummaryCash(anchor, value, showSign)
 		row[i].number:SetText(number)
 		row[i].suffix:SetText(suffix)
 	end
+end
+
+function SC.SetSummaryCash(anchor, value, showSign)
+	SetCashRegions(anchor, value, showSign, summaryDenominations, 0)
+end
+
+function SC.SetTableCash(anchor, value, showZero)
+	if value == 0 and not showZero then value = nil end
+	SetCashRegions(anchor, value, false, tableDenominations, 5)
 end
 
 function SC.WeekStart(weekstart, stamp)
@@ -2251,8 +2268,8 @@ function SC.GetDetailForToons(mode, for_display, allCharacters)
 		totalIn = totalIn + row.In
 		totalOut = totalOut + row.Out
 		if for_display then
-			getglobal("AccountantFrameRow"..SC.data[key].InPos.."In"):SetText(SC.NiceCash(row.In, false, false))
-			getglobal("AccountantFrameRow"..SC.data[key].InPos.."Out"):SetText(SC.NiceCash(row.Out, false, false))
+			SC.SetTableCash(getglobal("AccountantFrameRow"..SC.data[key].InPos.."In"), row.In)
+			SC.SetTableCash(getglobal("AccountantFrameRow"..SC.data[key].InPos.."Out"), row.Out)
 		end
 	end
 	return totalIn, totalOut, rows
@@ -2291,10 +2308,14 @@ function SC.GetCashForAllToons(for_display)
 			rowFrame:EnableMouse(player ~= nil)
 			getglobal("AccountantFrameRow"..row.."Title"):SetText(player and SC.CharacterLabel(player) or "")
 			local balance = record and CharacterCash(record)
-			getglobal("AccountantFrameRow"..row.."In"):SetText(record and (balance and SC.NiceCash(balance, true, false) or L["Unknown"]) or "")
+			local moneyCell = getglobal("AccountantFrameRow"..row.."In")
+			SC.SetTableCash(moneyCell, balance, true)
+			if record and balance == nil then moneyCell:SetText(L["Unknown"]) end
+			local dateCell = getglobal("AccountantFrameRow"..row.."Out")
+			SC.SetTableCash(dateCell, nil)
 			local lastSeen = record and SC.FormatDate(record.options.lastseen) or ""
 			if record and lastSeen == "" then lastSeen = record.options.legacyLastSeen or "" end
-			getglobal("AccountantFrameRow"..row.."Out"):SetText(lastSeen)
+			dateCell:SetText(lastSeen)
 		end
 		AccountantFrameCharacterPrevious:SetEnabled(SC.characterPage > 1)
 		AccountantFrameCharacterNext:SetEnabled(SC.characterPage < pages)
