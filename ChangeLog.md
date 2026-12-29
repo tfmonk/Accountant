@@ -58,7 +58,7 @@
 - Removed the ledger from Blizzard's managed panel system and cleaned up unintended global variables to reduce the risk of UI taint and blocked actions, including reported boss-kill errors. This is a mitigation requiring live-client verification. (#52)
 - Fixed Spanish (esES) locale registration and filename casing; added English strings for new features and Spanish translations for the settings cog and character search. Other new untranslated strings fall back to English. (#54)
 - Updated README with reporting, search, settings, export, migration and balance behavior. Added automated mocked-Lua regression tests and static XML layout tests, plus an in-game release checklist.
-- Bumped the add-on version to 12.0.0; retained Retail interface version 120007.
+- Bumped the add-on version to 12.0.0 and updated the Retail TOC interface version to 120107 (WoW 12.1.7).
 
 ### Known limitations / follow-up
 
