@@ -82,17 +82,31 @@
 						</Anchor>
 					</Anchors>
 				</FontString>
-				<Texture file="Interface\AuctionFrame\UI-DialogBox-Border">
-					<Size>
-						<AbsDimension x="488" y="19" />
-					</Size>
+				<!-- Faint grid lines anchored to the text column edges.
+				     Vertical rules span the one-unit inter-row gap. -->
+				<Texture parentKey="RowDivider">
+					<Size y="1"/>
 					<Anchors>
-						<Anchor point="TOPLEFT" relativePoint="TOPLEFT">
-							<Offset>
-								<AbsDimension x="0" y="0" />
-							</Offset>
-						</Anchor>
+						<Anchor point="LEFT" relativePoint="TOPLEFT" x="5" y="0"/>
+						<Anchor point="RIGHT" relativePoint="TOPRIGHT" x="5" y="0"/>
 					</Anchors>
+					<Color r="1" g="1" b="1" a="0.13"/>
+				</Texture>
+				<Texture parentKey="SourceDivider">
+					<Size x="1"/>
+					<Anchors>
+						<Anchor point="TOP" relativeTo="$parentTitle" relativePoint="TOPRIGHT" x="0" y="2"/>
+						<Anchor point="BOTTOM" relativeTo="$parentTitle" relativePoint="BOTTOMRIGHT" x="0" y="-4"/>
+					</Anchors>
+					<Color r="1" g="1" b="1" a="0.13"/>
+				</Texture>
+				<Texture parentKey="RevenueDivider">
+					<Size x="1"/>
+					<Anchors>
+						<Anchor point="TOP" relativeTo="$parentIn" relativePoint="TOPRIGHT" x="0" y="2"/>
+						<Anchor point="BOTTOM" relativeTo="$parentIn" relativePoint="BOTTOMRIGHT" x="0" y="-4"/>
+					</Anchors>
+					<Color r="1" g="1" b="1" a="0.13"/>
 				</Texture>
 			</Layer>
 		</Layers>
@@ -211,6 +225,23 @@
 						</Anchor>
 					</Anchors>
 				</FontString>
+				<!-- Column dividers follow the header widths on every tab. -->
+				<Texture parentKey="SourceHeaderDivider">
+					<Size x="1"/>
+					<Anchors>
+						<Anchor point="TOP" relativeTo="$parentSource" relativePoint="TOPRIGHT" x="0" y="0"/>
+						<Anchor point="BOTTOM" relativeTo="$parentSource" relativePoint="BOTTOMRIGHT" x="0" y="0"/>
+					</Anchors>
+					<Color r="1" g="1" b="1" a="0.13"/>
+				</Texture>
+				<Texture parentKey="RevenueHeaderDivider">
+					<Size x="1"/>
+					<Anchors>
+						<Anchor point="TOP" relativeTo="$parentIn" relativePoint="TOPRIGHT" x="0" y="0"/>
+						<Anchor point="BOTTOM" relativeTo="$parentIn" relativePoint="BOTTOMRIGHT" x="0" y="0"/>
+					</Anchors>
+					<Color r="1" g="1" b="1" a="0.13"/>
+				</Texture>
 				<FontString name="$parentCharacterPage" inherits="GameFontHighlightSmall" hidden="true">
 					<Anchors><Anchor point="BOTTOM" x="0" y="96"/></Anchors>
 				</FontString>

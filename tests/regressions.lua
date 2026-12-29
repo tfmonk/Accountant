@@ -85,6 +85,7 @@ function methods:CreateFontString()
     return region
 end
 function methods:SetSize(w,h) self.size={w,h} end
+function methods:SetWidth(w) self.width=w end
 function methods:SetPoint(...) self.point={...} end
 function methods:SetJustifyH(value) self.justifyH=value end
 function methods:SetJustifyV(value) self.justifyV=value end
@@ -691,6 +692,22 @@ SC.ShowValues()
 eq(AccountantFrameExtra:GetText(),"","all chars clears period label for pagination")
 eq(AccountantFrameMoneyTotal:GetText(),"Total Gold:","All Chars total gold colon has no extra spacing")
 eq(AccountantFrameExtraValue:GetText(),"","all chars clears period date for pagination")
+-- Grid dividers anchor to the right edge of each cell. Both layouts must
+-- keep the header and all 15 cells at identical widths.
+for _, tab in ipairs({5, 1, 2, 3, 6, 7, 4, 5}) do
+    SC.current_tab=tab
+    SC.SetLabels()
+    local expected = tab == 5 and {205,163,120} or {140,174,174}
+    for col, field in ipairs({"Title","In","Out"}) do
+        local headField = field == "Title" and "Source" or field
+        eq(_G["AccountantFrame"..headField].width, expected[col], "grid header width on tab "..tab)
+        for row=1,15 do
+            eq(_G["AccountantFrameRow"..row..field].width, expected[col], "grid cell width on tab "..tab)
+        end
+    end
+end
+SC.ShowValues()
+
 for i=1,3 do
     for _,r in pairs(currencyRegions(summaryAnchors[i])) do
         eq(r:GetText(),"","All Chars clears hidden income, expenditure and net rows")

@@ -22,6 +22,7 @@
 
 ### Characters and window layout
 
+- Added faint horizontal row separators and vertical column dividers to the transaction and All Chars tables, aligned with the column headers to make totals easier to follow.
 - Fixed connected-realm filtering, matching normalized realm names instead of partial name matches. Added the **All Realms** scope to include every saved realm across factions; realm/faction filters consistently apply to the character selector, ledger and totals. (#46, #37, #31)
 - Character names now display as Name-Realm by default, with an account-wide **Show realm before character name** setting to switch to Realm-Name. Characters are always sorted by realm then character name, and same-name characters on different realms remain distinct.
 - Added pagination to All Chars with previous/next arrows and a page counter above the reporting tabs. Totals include all matching characters, not just the visible page, and clicking a row opens that character's ledger. Removed the practical character-list row limit. (#4)

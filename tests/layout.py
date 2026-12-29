@@ -31,6 +31,44 @@ row_size = root.find("./ui:Frame[@name='AccountantRowTemplate']/ui:Size/ui:AbsDi
 last_row_bottom = -int(row.attrib["y"]) + 14 * (int(row_size.attrib["y"]) + 1) + int(row_size.attrib["y"])
 tabs_top = height - (positions[0][1] + tab_height)
 assert last_row_bottom < tabs_top, "ledger must not overlap tab bar"
+# The grid follows column edges rather than fixed X coordinates, so resizing
+# the headers and row cells for All Chars moves both dividers together.
+row_template = root.find("./ui:Frame[@name='AccountantRowTemplate']", NS)
+rows = main.findall("./ui:Frames/ui:Frame[@inherits='AccountantRowTemplate']", NS)
+assert len(rows) == 15
+for index, cell in enumerate(rows[1:], 1):
+    anchor = cell.find("./ui:Anchors/ui:Anchor", NS)
+    assert anchor.attrib["relativeTo"] == f"$parentRow{index}"
+    assert anchor.find("./ui:Offset/ui:AbsDimension", NS).attrib == {"x": "0", "y": "-1"}
+def grid_texture(parent, name, dimension):
+    texture = parent.find(f"./ui:Layers/ui:Layer/ui:Texture[@parentKey='{name}']", NS)
+    assert texture is not None, f"missing grid rule {name}"
+    assert texture.find("./ui:Size", NS).attrib[dimension] == "1"
+    color = texture.find("./ui:Color", NS)
+    assert 0 < float(color.attrib["a"]) <= 0.2, "grid must be subtle"
+    assert all(float(color.attrib[k]) == 1 for k in "rgb")
+    return [anchor.attrib for anchor in texture.findall("./ui:Anchors/ui:Anchor", NS)]
+
+assert grid_texture(row_template, "RowDivider", "y") == [
+    {"point": "LEFT", "relativePoint": "TOPLEFT", "x": "5", "y": "0"},
+    {"point": "RIGHT", "relativePoint": "TOPRIGHT", "x": "5", "y": "0"},
+]
+for name, column, header in [
+    ("Source", "$parentTitle", "$parentSource"),
+    ("Revenue", "$parentIn", "$parentIn"),
+]:
+    assert grid_texture(row_template, name + "Divider", "x") == [
+        {"point": "TOP", "relativeTo": column, "relativePoint": "TOPRIGHT", "x": "0", "y": "2"},
+        {"point": "BOTTOM", "relativeTo": column, "relativePoint": "BOTTOMRIGHT", "x": "0", "y": "-4"},
+    ]
+    assert grid_texture(main, name + "HeaderDivider", "x") == [
+        {"point": "TOP", "relativeTo": header, "relativePoint": "TOPRIGHT", "x": "0", "y": "0"},
+        {"point": "BOTTOM", "relativeTo": header, "relativePoint": "BOTTOMRIGHT", "x": "0", "y": "0"},
+    ]
+assert int(row_size.attrib["x"]) + 20 <= width, "horizontal grid fits frame"
+assert int(row_size.attrib["y"]) + 1 == 14 + 2 + 4, "vertical rules span the row and gap"
+assert last_row_bottom + 1 < tabs_top, "grid ends above tabs"
+
 # Pagination is visible on All Chars only, in a centered row between the
 # bottom of the ledger and the top of the tabs.
 page_controls = [
@@ -125,4 +163,4 @@ for state in ["NormalTexture", "HighlightTexture"]:
     assert coords.attrib == {"left": "0", "right": "0.5", "top": "0", "bottom": "0.5"}, "show one cog, not the full sprite sheet"
 assert "Accountant.OpenSettings()" in cog.find("./ui:Scripts/ui:OnClick", NS).text
 assert "Accountant.SettingsButton_OnEnter(self)" in cog.find("./ui:Scripts/ui:OnEnter", NS).text
-print("PASS: seven independent tabs, correct visible order, all inside frame, period dates above Revenue, page controls above tabs, settings cog beside close button")
+print("PASS: seven independent tabs, correct visible order, all inside frame, period dates above Revenue, page controls above tabs, settings cog beside close button, faint grid aligned to columns and rows")
