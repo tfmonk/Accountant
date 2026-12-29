@@ -150,8 +150,9 @@ assert int(label_anchor.attrib["x"]) == 0
 assert page_positions[0][1] < int(label_anchor.attrib["y"]) < page_positions[0][1] + page_positions[0][2]
 
 title = main.find(".//ui:FontString[@name='$parentTitleText']/ui:Anchors/ui:Anchor/ui:Offset/ui:AbsDimension", NS)
-dropdown_button = main.find("./ui:Frames/ui:DropdownButton[@name='Accountant_CharDropDown']", NS)
-assert dropdown_button.attrib["inherits"] == "WowStyle1DropdownTemplate", "retail native scrolling menu"
+dropdown_button = main.find("./ui:Frames/ui:Button[@name='Accountant_CharDropDown']", NS)
+assert dropdown_button.attrib["inherits"] == "BackdropTemplate", "independent character selector"
+assert dropdown_button.find("./ui:Scripts/ui:OnClick", NS).text.strip() == "Accountant.CharDropDown_Toggle();"
 dropdown = dropdown_button.find("./ui:Anchors/ui:Anchor/ui:Offset/ui:AbsDimension", NS)
 assert -int(dropdown.attrib["y"]) >= -int(title.attrib["y"]) + 14
 search = main.find("./ui:Frames/ui:EditBox[@name='Accountant_CharSearch']", NS)

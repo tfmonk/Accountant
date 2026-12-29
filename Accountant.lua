@@ -1582,51 +1582,167 @@ local function ClearCharacterSearch()
 	if search:GetText() ~= "" then search:SetText("") end
 end
 
-local function IsDropdownCharacterSelected(player)
-	return SC.show_toons == player
+-- Use private, fixed-height rows rather than Blizzard_Menu's shared ScrollBox.
+-- Avoid the shared menu path where overlapping rows and secret-value errors were reported.
+local PICKER_ROWS, PICKER_ROW_HEIGHT = 12, 20
+local PICKER_WIDTH, PICKER_PADDING = 256, 4
+local characterPicker
+
+local function RenderCharacterPicker()
+	local picker = characterPicker
+	if not picker then return end
+	local count = #picker.entries
+	local visible = math.min(count, PICKER_ROWS)
+	local scrollable = count > PICKER_ROWS
+	picker:SetSize(PICKER_WIDTH, visible * PICKER_ROW_HEIGHT + 2 * PICKER_PADDING)
+	picker.slider:SetShown(scrollable)
+	for i, row in ipairs(picker.rows) do
+		local entry = picker.entries[picker.offset + i]
+		if entry then
+			row.entry = entry
+			row:SetWidth(PICKER_WIDTH - 2 * PICKER_PADDING - (scrollable and 20 or 0))
+			row.label:SetText(entry.text)
+			row.marker:SetText(entry.value == SC.show_toons and ">" or "")
+			row.label:SetTextColor(entry.value and 1 or 0.6, entry.value and 1 or 0.6, entry.value and 1 or 0.6)
+			row:SetEnabled(entry.value ~= nil)
+			row:Show()
+		else
+			row.entry = nil
+			row:Hide()
+		end
+	end
+end
+
+function SC.CharDropDown_Close()
+	if characterPicker then characterPicker:Hide() end
 end
 
 function SC.CharDropDown_OnClick(player)
+	-- Close the private popup before changing selection or updating the ledger.
+	SC.CharDropDown_Close()
 	SC.show_toons = player
 	ClearCharacterSearch()
+	SC.CharDropDown_Setup()
 	SC.OnShow()
 end
 
-function SC.CharDropDown_Init(_, rootDescription)
-	SC.ToonDropDownList()
-	if SC.show_toons ~= SC.AllDropdown and not SC.TableContainsValue(SC.Toons, SC.show_toons) then
-		SC.show_toons = SC.AllDropdown
-	end
+local function UpdatePickerScroll(picker, offset)
+	local maximum = math.max(0, #picker.entries - PICKER_ROWS)
+	offset = math.max(0, math.min(maximum, math.floor(offset + 0.5)))
+	picker.offset = offset
+	if picker.slider:GetValue() ~= offset then picker.slider:SetValue(offset) end
+	RenderCharacterPicker()
+end
 
-	local matches = {}
-	for _, player in ipairs(SC.Toons) do
-		if MatchesCharacterSearch(player) then matches[#matches + 1] = player end
+local function PickerMouseWheel(_, delta)
+	UpdatePickerScroll(characterPicker, characterPicker.offset - delta * 3)
+end
+
+local function CreateCharacterPicker(dropdown)
+	local backdrop = {
+		bgFile = "Interface\\Buttons\\WHITE8X8",
+		edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+		edgeSize = 12,
+		insets = {left = 2, right = 2, top = 2, bottom = 2},
+	}
+	dropdown:SetBackdrop(backdrop)
+	dropdown:SetBackdropColor(0.04, 0.04, 0.04, 1)
+	dropdown:SetBackdropBorderColor(0.55, 0.55, 0.55, 1)
+	local picker = CreateFrame("Frame", nil, dropdown, "BackdropTemplate")
+	characterPicker = picker
+	dropdown.accountantPicker = picker
+	picker.entries, picker.rows, picker.offset = {}, {}, 0
+	picker:SetPoint("TOPLEFT", dropdown, "BOTTOMLEFT", 0, -2)
+	picker:SetFrameStrata("DIALOG")
+	picker:SetClampedToScreen(true)
+	picker:SetBackdrop(backdrop)
+	picker:SetBackdropColor(0.02, 0.02, 0.02, 0.98)
+	picker:SetBackdropBorderColor(0.55, 0.55, 0.55, 1)
+	picker:EnableMouse(true)
+	picker:EnableMouseWheel(true)
+	picker:SetScript("OnMouseWheel", PickerMouseWheel)
+	picker:SetScript("OnShow", function(self) self:RegisterEvent("GLOBAL_MOUSE_DOWN") end)
+	picker:SetScript("OnHide", function(self) self:UnregisterEvent("GLOBAL_MOUSE_DOWN") end)
+	picker:SetScript("OnEvent", function(self)
+		if not self:IsMouseOver() and not dropdown:IsMouseOver() and not Accountant_CharSearch:IsMouseOver() then
+			SC.CharDropDown_Close()
+		end
+	end)
+
+	local slider = CreateFrame("Slider", nil, picker, "BackdropTemplate")
+	picker.slider = slider
+	slider:SetPoint("TOPRIGHT", picker, "TOPRIGHT", -5, -7)
+	slider:SetPoint("BOTTOMRIGHT", picker, "BOTTOMRIGHT", -5, 7)
+	slider:SetWidth(14)
+	slider:SetOrientation("VERTICAL")
+	slider:EnableMouse(true)
+	slider:SetBackdrop({bgFile = "Interface\\Buttons\\WHITE8X8"})
+	slider:SetBackdropColor(0.14, 0.14, 0.14, 1)
+	slider:SetThumbTexture("Interface\\Buttons\\UI-ScrollBar-Knob")
+	slider:GetThumbTexture():SetSize(16, 24)
+	slider:SetMinMaxValues(0, 1)
+	slider:SetValueStep(1)
+	slider:SetObeyStepOnDrag(true)
+	slider:SetValue(0)
+	slider:EnableMouseWheel(true)
+	slider:SetScript("OnMouseWheel", PickerMouseWheel)
+	slider:SetScript("OnValueChanged", function(_, value) UpdatePickerScroll(picker, value) end)
+	for i = 1, PICKER_ROWS do
+		local row = CreateFrame("Button", nil, picker)
+		picker.rows[i] = row
+		row:SetSize(PICKER_WIDTH - 2 * PICKER_PADDING, PICKER_ROW_HEIGHT)
+		row:SetPoint("TOPLEFT", picker, "TOPLEFT", PICKER_PADDING, -PICKER_PADDING - (i - 1) * PICKER_ROW_HEIGHT)
+		row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+		row.marker = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+		row.marker:SetPoint("LEFT", row, "LEFT", 3, 0)
+		row.label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		row.label:SetPoint("LEFT", row, "LEFT", 16, 0)
+		row.label:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+		row.label:SetJustifyH("LEFT")
+		row.label:SetWordWrap(false)
+		row:EnableMouseWheel(true)
+		row:SetScript("OnMouseWheel", PickerMouseWheel)
+		row:SetScript("OnClick", function(self)
+			if self.entry and self.entry.value then SC.CharDropDown_OnClick(self.entry.value) end
+		end)
 	end
-	if #matches + 1 > 12 then rootDescription:SetScrollMode(240) end
-	rootDescription:CreateRadio(L["All Chars"], IsDropdownCharacterSelected, SC.CharDropDown_OnClick, SC.AllDropdown)
-	for _, player in ipairs(matches) do
-		rootDescription:CreateRadio(SC.CharacterLabel(player), IsDropdownCharacterSelected, SC.CharDropDown_OnClick, player)
-	end
-	if characterSearch ~= "" and #matches == 0 then rootDescription:CreateTitle(L["No matching characters"]) end
+	picker:Hide()
+	return picker
 end
 
 function SC.CharDropDown_Setup()
 	if not SC.data then return end
-	if SC.show_toons ~= SC.AllDropdown and not SC.CharacterVisible(SC.show_toons, Accountant_SaveData[SC.show_toons], false) then
+	SC.ToonDropDownList()
+	if SC.show_toons ~= SC.AllDropdown and not SC.TableContainsValue(SC.Toons, SC.show_toons) then
 		SC.show_toons = SC.AllDropdown
 	end
 	local dropdown = Accountant_CharDropDown
-	if not dropdown.accountantMenuReady then
-		-- Keep the current selection visible even when it is filtered out.
-		dropdown:SetSelectionText(function()
-			return SC.show_toons == SC.AllDropdown and L["All Chars"] or SC.CharacterLabel(SC.show_toons)
-		end)
-		local search = Accountant_CharSearch
-		if search.Instructions then search.Instructions:SetText(L["Search name or realm"]) end
-		dropdown:SetupMenu(SC.CharDropDown_Init)
-		dropdown.accountantMenuReady = true
+	local picker = characterPicker or CreateCharacterPicker(dropdown)
+	dropdown.Label:SetText(SC.show_toons == SC.AllDropdown and L["All Chars"] or SC.CharacterLabel(SC.show_toons))
+	local search = Accountant_CharSearch
+	if search.Instructions then search.Instructions:SetText(L["Search name or realm"]) end
+	local entries = {{text = L["All Chars"], value = SC.AllDropdown}}
+	for _, player in ipairs(SC.Toons) do
+		if MatchesCharacterSearch(player) then entries[#entries + 1] = {text = SC.CharacterLabel(player), value = player} end
+	end
+	if characterSearch ~= "" and #entries == 1 then entries[#entries + 1] = {text = L["No matching characters"]} end
+	picker.entries = entries
+	picker.offset = 0
+	picker.slider:SetMinMaxValues(0, math.max(1, #entries - PICKER_ROWS))
+	UpdatePickerScroll(picker, 0)
+end
+
+function SC.CharDropDown_Open()
+	if not SC.data or not Accountant_CharDropDown:IsVisible() then return end
+	SC.CharDropDown_Setup()
+	characterPicker:Show()
+end
+
+function SC.CharDropDown_Toggle()
+	if characterPicker and characterPicker:IsShown() then
+		SC.CharDropDown_Close()
 	else
-		dropdown:GenerateMenu()
+		SC.CharDropDown_Open()
 	end
 end
 
@@ -1634,28 +1750,26 @@ function SC.CharacterSearch_OnTextChanged(search, userInput)
 	local query = (search:GetText() or ""):match("^%s*(.-)%s*$")
 	if query == characterSearch then return end
 	characterSearch = query
-	if not SC.data or not Accountant_CharDropDown.accountantMenuReady then return end
-	local dropdown = Accountant_CharDropDown
-	-- Registering a new description refreshes an already-open native menu.
-	-- Open it on typing so matches are visible without a second click.
-	if userInput and search:IsVisible() and not dropdown:IsMenuOpen() then
-		dropdown:OpenMenu()
+	if not SC.data or not characterPicker then return end
+	if userInput and search:IsVisible() then
+		SC.CharDropDown_Open()
 	else
-		dropdown:GenerateMenu()
+		SC.CharDropDown_Setup()
 	end
 end
 
 function SC.CharacterSearch_OnEnter(search)
 	search:ClearFocus()
-	if SC.data then Accountant_CharDropDown:OpenMenu() end
+	SC.CharDropDown_Open()
 end
 
 function SC.CharacterSearch_OnEscape()
-	Accountant_CharDropDown:CloseMenu()
+	SC.CharDropDown_Close()
 	ClearCharacterSearch()
 end
 
 function SC.CharacterSearch_OnHide()
+	SC.CharDropDown_Close()
 	ClearCharacterSearch()
 end
 
@@ -2466,6 +2580,7 @@ function SC.OnShow()
 end
 
 function SC.OnHide()
+	SC.CharDropDown_Close()
 	-- This is an independent addon window, not a Blizzard managed panel.
 end
 

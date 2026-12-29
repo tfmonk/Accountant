@@ -70,13 +70,34 @@ function methods:GetText() return self.text or "" end
 function methods:SetChecked(value) self.checked=value end
 function methods:GetChecked() return self.checked end
 function methods:SetEnabled(value) self.enabled=value end
-function methods:Show() self.shown=true end
-function methods:Hide() self.shown=false end
+function methods:Show()
+    local changed=not self.shown
+    self.shown=true
+    if changed and self.scripts and self.scripts.OnShow then self.scripts.OnShow(self) end
+end
+function methods:Hide()
+    local changed=self.shown
+    self.shown=false
+    if changed and self.scripts and self.scripts.OnHide then self.scripts.OnHide(self) end
+end
+function methods:SetShown(value) if value then self:Show() else self:Hide() end end
+function methods:UnregisterEvent(event) if self.events then self.events[event]=nil end end
+function methods:IsMouseOver() return self.mouseOver or false end
+function methods:SetMinMaxValues(min,max) self.range={min,max} end
+function methods:SetValue(value)
+    if self.value==value then return end
+    self.value=value
+    if self.scripts and self.scripts.OnValueChanged then self.scripts.OnValueChanged(self,value) end
+end
+function methods:GetValue() return self.value end
+function methods:SetThumbTexture() self.thumb=setmetatable({},getmetatable(self)) end
+function methods:GetThumbTexture() return self.thumb end
+function methods:SetScript(event,callback) self.scripts=self.scripts or {}; self.scripts[event]=callback end
 function methods:IsShown() return self.shown or false end
 methods.IsVisible = methods.IsShown
 function methods:GetPoint() return "TOPLEFT", UIParent, "TOPLEFT", 400, -104 end
 function methods:RegisterEvent(event) self.events=self.events or {}; self.events[event]=true end
-for _, method in ipairs({"SetWidth","ClearAllPoints","SetPoint","SetSize","SetFrameStrata","SetClampedToScreen","SetBackdrop","EnableMouse","SetScript","SetMultiLine","SetFontObject","SetAutoFocus","SetScrollChild","HighlightText","SetFocus","StartMoving","StopMovingOrSizing"}) do methods[method]=function() end end
+for _, method in ipairs({"SetWidth","ClearAllPoints","SetPoint","SetSize","SetFrameStrata","SetClampedToScreen","SetBackdrop","EnableMouse","EnableMouseWheel","SetOrientation","SetValueStep","SetObeyStepOnDrag","SetHighlightTexture","SetMultiLine","SetFontObject","SetAutoFocus","SetScrollChild","HighlightText","SetFocus","StartMoving","StopMovingOrSizing"}) do methods[method]=function() end end
 local function frame() return setmetatable({}, {__index=methods}) end
 function methods:CreateFontString()
     local region=frame()
@@ -118,6 +139,8 @@ for i=1,7 do
     _G["AccountantFrameTab"..i]=tab
 end
 Accountant_CharDropDown=frame()
+Accountant_CharDropDown.Label=frame()
+Accountant_CharDropDown:Show()
 Accountant_CharSearch=frame()
 Accountant_CharSearch.Instructions=frame()
 function Accountant_CharSearch:ClearFocus() self.focus=false end
@@ -143,44 +166,16 @@ function strcmputf8i(a,b)
     local function fold(s) return s:lower():gsub("Ä","ä") end
     return fold(a)==fold(b) and 0 or 1
 end
-local dropdownEntries={}
-local function refreshDropdownText(dropdown)
-    dropdown.value=nil
-    for _, entry in ipairs(dropdownEntries) do
-        if entry.isSelected and entry.isSelected(entry.value) then dropdown.value=entry.value; break end
-    end
-    dropdown.label=dropdown.selectionText and dropdown.selectionText() or dropdown.value
-end
-function Accountant_CharDropDown:SetSelectionText(func) self.selectionText=func end
-function Accountant_CharDropDown:IsMenuOpen() return self.menuOpen or false end
-function Accountant_CharDropDown:OpenMenu()
-    self:GenerateMenu()
-    self.menuOpen=true
-end
-function Accountant_CharDropDown:CloseMenu() self.menuOpen=false end
-function Accountant_CharDropDown:GenerateMenu()
-    dropdownEntries={}
-    self.scrollExtent=nil
-    local dropdown=self
-    local root={}
-    function root:SetScrollMode(extent) dropdown.scrollExtent=extent end
-    function root:CreateRadio(text, isSelected, select, value)
-        table.insert(dropdownEntries,{text=text,isSelected=isSelected,select=select,value=value})
-    end
-    function root:CreateTitle(text) table.insert(dropdownEntries,{text=text,title=true}) end
-    self.generator(self,root)
-    refreshDropdownText(self)
-end
-function Accountant_CharDropDown:SetupMenu(generator)
-    self.generator=generator
-    self:GenerateMenu()
-end
+local function picker() return assert(Accountant_CharDropDown.accountantPicker,"character picker created") end
 local function selectDropdownCharacter(key)
-    for _, entry in ipairs(dropdownEntries) do
+    Accountant.CharDropDown_Open()
+    local menu=picker()
+    for i, entry in ipairs(menu.entries) do
         if entry.value==key then
-            entry.select(entry.value)
-            Accountant_CharDropDown:CloseMenu()
-            refreshDropdownText(Accountant_CharDropDown)
+            menu.slider:SetValue(math.max(0,math.min(i-1,#menu.entries-12)))
+            local row=menu.rows[i-menu.offset]
+            assert(row and row:IsShown() and row.entry.value==key,"selection uses visible private row")
+            row.scripts.OnClick(row)
             return
         end
     end
@@ -271,10 +266,10 @@ eq(SC.GetCashForAllToons(false),105000,"connected character included; overlappin
 eq(SC.CharacterLabel("Silvermoon-Hero"),"Hero-Silvermoon","name-realm display")
 eq(SC.CharacterLabel("ConnectedRealm-Hero"),"Hero-ConnectedRealm","same name remains distinguished by realm")
 SC.CharDropDown_Setup()
-eq(dropdownEntries[2].text,"Hero-ConnectedRealm","dropdown labels use name-realm")
-eq(dropdownEntries[2].value,"ConnectedRealm-Hero","dropdown preserves legacy selection key")
-eq(dropdownEntries[1].value,SC.AllDropdown,"all chars remains first")
-eq(Accountant_CharDropDown.scrollExtent,nil,"small lists are not forced to scroll")
+eq(picker().entries[2].text,"Hero-ConnectedRealm","dropdown labels use name-realm")
+eq(picker().entries[2].value,"ConnectedRealm-Hero","dropdown preserves legacy selection key")
+eq(picker().entries[1].value,SC.AllDropdown,"all chars remains first")
+eq(picker().slider:IsShown(),false,"small lists are not forced to scroll")
 -- The label preference is account-wide, changes immediately, and never
 -- changes the backing keys or realm-then-name sort order.
 Accountant_Options = {legacyPreference="keep"}
@@ -554,8 +549,8 @@ eq(realmFirst.get(),true,"realm-first toggle enabled")
 eq(Accountant_Options.realmFirst,true,"saved account-wide preference")
 eq(Accountant_Options.legacyPreference,"keep","other account options preserved")
 eq(SC.CharacterLabel("Silvermoon-Hero"),"Silvermoon-Hero","realm-first label")
-eq(dropdownEntries[2].text,"ConnectedRealm-Hero","realm-first dropdown label")
-eq(dropdownEntries[2].value,"ConnectedRealm-Hero","selection value unchanged")
+eq(picker().entries[2].text,"ConnectedRealm-Hero","realm-first dropdown label")
+eq(picker().entries[2].value,"ConnectedRealm-Hero","selection value unchanged")
 eq(SC.show_toons,savedSelection,"selected character unchanged")
 SC.current_tab=5
 AccountantFrame:Show()
@@ -629,53 +624,82 @@ for i=1,65 do
 end
 SC.RollPeriods(true)
 SC.SetAllRealms(true)
-eq(#dropdownEntries,70,"all realms character menu includes every saved character plus All Chars")
-eq(Accountant_CharDropDown.scrollExtent,240,"long menu uses bounded native scrolling")
-eq(dropdownEntries[1].value,SC.AllDropdown,"all chars stays first in long menu")
-eq(dropdownEntries[#dropdownEntries].value,"Silvermoon-Hero","last character remains selectable")
+eq(#picker().entries,70,"all realms character menu includes every saved character plus All Chars")
+eq(picker().slider:IsShown(),true,"long menu uses bounded private scrolling")
+eq(picker().entries[1].value,SC.AllDropdown,"all chars stays first in long menu")
+SC.CharDropDown_Open()
+eq(#picker().rows,12,"private menu creates exactly twelve reusable rows")
+eq(picker().size[2],248,"long menu height is bounded")
+for i,row in ipairs(picker().rows) do
+    eq(row.point[5],-4-(i-1)*20,"each row has a distinct vertical anchor")
+    eq(row.size[2],20,"row height is fixed")
+    eq(row.entry,picker().entries[i],"initial row binding")
+end
+picker().scripts.OnMouseWheel(picker(),-1)
+eq(picker().offset,3,"mouse wheel scrolls three entries")
+eq(picker().rows[1].entry,picker().entries[4],"scroll updates first visible row")
+picker().slider:SetValue(1000)
+eq(picker().offset,#picker().entries-12,"scroll clamps to last page")
+eq(picker().rows[12].entry,picker().entries[#picker().entries],"last character visible without overlap")
+picker().scripts.OnEvent(picker())
+eq(picker():IsShown(),false,"outside click closes popup")
+SC.CharDropDown_Open()
+SC.CharDropDown_Toggle()
+eq(picker():IsShown(),false,"toggle closes popup")
+SC.CharDropDown_Open()
+Accountant_CharSearch.mouseOver=true
+picker().scripts.OnEvent(picker())
+eq(picker():IsShown(),true,"clicking search does not dismiss picker")
+Accountant_CharSearch.mouseOver=false
+SC.OnHide()
+eq(picker():IsShown(),false,"closing Accountant dismisses picker")
+eq(picker().events.GLOBAL_MOUSE_DOWN,nil,"closed picker stops listening to global clicks")
+eq(picker().entries[#picker().entries].value,"Silvermoon-Hero","last character remains selectable")
 selectDropdownCharacter("Silvermoon-Alt65")
 eq(SC.show_toons,"Silvermoon-Alt65","last page character selected via menu data")
-eq(Accountant_CharDropDown.value,"Silvermoon-Alt65","dropdown selected label updated")
+eq(SC.show_toons,"Silvermoon-Alt65","dropdown selected label updated")
 typeCharacterSearch("  ALT6 silvermoon  ")
-eq(Accountant_CharDropDown:IsMenuOpen(),true,"typing opens native results")
-eq(#dropdownEntries,7,"case-insensitive search matches name and realm words")
-eq(Accountant_CharDropDown.scrollExtent,nil,"short filtered results are compact")
-eq(dropdownEntries[2].value,"Silvermoon-Alt60","search retains realm-then-name ordering")
+eq(picker():IsShown(),true,"typing opens private results")
+eq(#picker().entries,7,"case-insensitive search matches name and realm words")
+eq(picker().slider:IsShown(),false,"short filtered results are compact")
+eq(picker().entries[2].value,"Silvermoon-Alt60","search retains realm-then-name ordering")
 eq(SC.show_toons,"Silvermoon-Alt65","typing leaves current character selected")
 typeCharacterSearch("connected")
-eq(#dropdownEntries,2,"realm-only search matches connected realm")
-eq(dropdownEntries[2].value,"ConnectedRealm-Hero","realm search uses legacy key")
-eq(Accountant_CharDropDown.label,"Alt65-Silvermoon","selection label retained when hidden by search")
+eq(#picker().entries,2,"realm-only search matches connected realm")
+eq(picker().entries[2].value,"ConnectedRealm-Hero","realm search uses legacy key")
+eq(Accountant_CharDropDown.Label:GetText(),"Alt65-Silvermoon","selection label retained when hidden by search")
 typeCharacterSearch("not-present[%")
-eq(#dropdownEntries,2,"All Chars plus no-results notice")
-eq(dropdownEntries[2].text,"No matching characters","literal special characters safe")
+eq(#picker().entries,2,"All Chars plus no-results notice")
+eq(picker().entries[2].text,"No matching characters","literal special characters safe")
+eq(picker().rows[2].enabled,false,"no results notice cannot be selected")
+eq(picker().rows[3]:IsShown(),false,"unused rows hidden after filtering")
 eq(SC.show_toons,"Silvermoon-Alt65","no results do not change selection")
 typeCharacterSearch("hero-other")
-eq(dropdownEntries[2].value,"Other-Hero","name-realm search works")
+eq(picker().entries[2].value,"Other-Hero","name-realm search works")
 selectDropdownCharacter("Other-Hero")
 eq(Accountant_CharSearch:GetText(),"","selection clears filter")
-eq(Accountant_CharDropDown.label,"Hero-Other","selection label updated")
-Accountant_CharDropDown:OpenMenu()
-eq(#dropdownEntries,70,"reopening after selection shows all characters")
+eq(Accountant_CharDropDown.Label:GetText(),"Hero-Other","selection label updated")
+SC.CharDropDown_Open()
+eq(#picker().entries,70,"reopening after selection shows all characters")
 eq(SC.show_toons,"Other-Hero","cross-realm character selected")
 SC.SetAllRealms(false)
 eq(SC.show_toons,SC.AllDropdown,"disabling all realms clears an out-of-scope selection")
-eq(Accountant_CharDropDown.value,SC.AllDropdown,"filtered selection label updated")
-eq(#dropdownEntries,68,"realm filter still applies to long menu")
-eq(Accountant_CharDropDown.scrollExtent,240,"a long single-realm menu also scrolls")
+eq(SC.show_toons,SC.AllDropdown,"filtered selection label updated")
+eq(#picker().entries,68,"realm filter still applies to long menu")
+eq(picker().slider:IsShown(),true,"a long single-realm menu also scrolls")
 typeCharacterSearch("Other")
-eq(dropdownEntries[2].text,"No matching characters","search cannot bypass realm filter")
+eq(picker().entries[2].text,"No matching characters","search cannot bypass realm filter")
 SC.CharacterSearch_OnEscape()
 eq(Accountant_CharSearch:GetText(),"","escape clears search")
-eq(Accountant_CharDropDown:IsMenuOpen(),false,"escape closes results")
+eq(picker():IsShown(),false,"escape closes results")
 Accountant_SaveData["Silvermoon-Älpha"]=record(0,"Alliance","12/28/26")
 typeCharacterSearch("älP")
-eq(dropdownEntries[2].value,"Silvermoon-Älpha","accented names match case-insensitively")
+eq(picker().entries[2].value,"Silvermoon-Älpha","accented names match case-insensitively")
 Accountant_SaveData["Silvermoon-Älpha"]=nil
 SC.SetRealmFirst(true)
 typeCharacterSearch("Alt01-Silver")
-eq(dropdownEntries[2].value,"Silvermoon-Alt01","search accepts name-realm even with realm-first display")
-eq(dropdownEntries[2].text,"Silvermoon-Alt01","results respect display format")
+eq(picker().entries[2].value,"Silvermoon-Alt01","search accepts name-realm even with realm-first display")
+eq(picker().entries[2].text,"Silvermoon-Alt01","results respect display format")
 SC.SetRealmFirst(false)
 SC.current_tab=5
 SC.ShowValues()

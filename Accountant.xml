@@ -393,7 +393,7 @@
 		</Layers>
 
 		<Frames>
-			<DropdownButton name="Accountant_CharDropDown" inherits="WowStyle1DropdownTemplate" id="1" hidden="false">
+			<Button name="Accountant_CharDropDown" inherits="BackdropTemplate" id="1" hidden="false">
 				<Size>
 					<AbsDimension x="256" y="24"/>
 				</Size>
@@ -404,7 +404,26 @@
 						</Offset>
 					</Anchor>
 				</Anchors>
-			</DropdownButton>
+				<Layers>
+					<Layer level="ARTWORK">
+						<FontString parentKey="Label" inherits="GameFontHighlight" justifyH="LEFT" wordwrap="false">
+							<Anchors>
+								<Anchor point="LEFT" x="8" y="0"/>
+								<Anchor point="RIGHT" x="-28" y="0"/>
+							</Anchors>
+						</FontString>
+						<Texture file="Interface\Buttons\UI-ScrollBar-ScrollDownButton-Up">
+							<Size x="22" y="22"/>
+							<Anchors>
+								<Anchor point="RIGHT" x="-2" y="0"/>
+							</Anchors>
+						</Texture>
+					</Layer>
+				</Layers>
+				<Scripts>
+					<OnClick>Accountant.CharDropDown_Toggle();</OnClick>
+				</Scripts>
+			</Button>
 			<EditBox name="Accountant_CharSearch" inherits="SearchBoxTemplate" autoFocus="false" hidden="false" letters="64">
 				<Size x="200" y="22"/>
 				<Anchors>
