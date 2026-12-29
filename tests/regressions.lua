@@ -78,7 +78,17 @@ function methods:GetPoint() return "TOPLEFT", UIParent, "TOPLEFT", 400, -104 end
 function methods:RegisterEvent(event) self.events=self.events or {}; self.events[event]=true end
 for _, method in ipairs({"SetWidth","ClearAllPoints","SetPoint","SetSize","SetFrameStrata","SetClampedToScreen","SetBackdrop","EnableMouse","SetScript","SetMultiLine","SetFontObject","SetAutoFocus","SetScrollChild","HighlightText","SetFocus","StartMoving","StopMovingOrSizing"}) do methods[method]=function() end end
 local function frame() return setmetatable({}, {__index=methods}) end
-function methods:CreateFontString() return frame() end
+function methods:CreateFontString()
+    local region=frame()
+    self.createdFontStrings=self.createdFontStrings or {}
+    table.insert(self.createdFontStrings,region)
+    return region
+end
+function methods:SetSize(w,h) self.size={w,h} end
+function methods:SetPoint(...) self.point={...} end
+function methods:SetJustifyH(value) self.justifyH=value end
+function methods:SetJustifyV(value) self.justifyV=value end
+function methods:SetWordWrap(value) self.wordWrap=value end
 function getglobal(name) return _G[name] end
 function CreateFrame() return frame() end
 UIParent=frame()
@@ -293,8 +303,71 @@ SC.OptionsCategoryID=101
 
 local general=options["Accountant Main"].args
 eq(general.confcoinicons.get(),true,"coin icon setting on by default")
+-- All five summary rows use six reusable, independent number/suffix regions.
+local summaryAnchors={AccountantFrameTotalInValue,AccountantFrameTotalOutValue,
+    AccountantFrameTotalFlowValue,AccountantFrameTotalWarbandValue,AccountantFrameMoneyTotalValue}
+local function currencyRegions(anchor)
+    local regions={}
+    for _, region in ipairs(AccountantFrame.createdFontStrings or {}) do
+        if region.point and region.point[2]==anchor then
+            regions[region.point[4]]=region
+        end
+    end
+    return regions
+end
+local function plain(region)
+    return (region:GetText():gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""))
+end
+local function verifySummaryAnchors(anchor)
+    local regions=currencyRegions(anchor)
+    local count=0
+    for _,r in pairs(regions) do count=count+1 end
+    eq(count,6,"six independent denomination fields")
+    for x,w in pairs({[-91]=89,[-78]=12,[-52]=24,[-39]=12,[-13]=24,[0]=12}) do
+        local r=assert(regions[x],"missing denomination region")
+        eq(r.point[1],"RIGHT","region right anchor")
+        eq(r.point[3],"RIGHT","summary common right edge")
+        eq(r.point[5],0,"same baseline")
+        eq(r.size[1],w,"fixed denomination width")
+        eq(r.size[2],12,"fixed denomination height")
+        eq(r.justifyH,"RIGHT","digits and suffixes right justified")
+        eq(r.wordWrap,false,"no text wrap")
+    end
+    return regions
+end
+for i,anchor in ipairs(summaryAnchors) do
+    SC.SetSummaryCash(anchor,123456789,true)
+    local row=verifySummaryAnchors(anchor)
+    eq(plain(row[-91]),"+ 12,345","gold number and sign")
+    eq(plain(row[-52]),"67","silver number")
+    eq(plain(row[-13]),"89","copper number")
+    assert(row[-78]:GetText():find("UI%-GoldIcon"),"gold suffix independent")
+    assert(row[-39]:GetText():find("UI%-SilverIcon"),"silver suffix independent")
+    assert(row[0]:GetText():find("UI%-CopperIcon"),"copper suffix independent")
+    SC.SetSummaryCash(anchor,-117950,true)
+    eq(plain(row[-91]),"- 11","negative amount keeps same gold position")
+    eq(plain(row[-52]),"79","net loss silver stays in column")
+    eq(plain(row[-13]),"50","net loss copper stays in column")
+    SC.SetSummaryCash(anchor,99,true)
+    eq(row[-91]:GetText(),"","no stale gold")
+    eq(row[-78]:GetText(),"","no stale gold icon")
+    eq(row[-39]:GetText(),"","no stale silver icon")
+    eq(plain(row[-13]),"+ 99","small signed amount in copper field")
+    SC.SetSummaryCash(anchor,0)
+    eq(plain(row[-13]),"0","zero amount uses same copper field")
+    SC.SetSummaryCash(anchor,nil)
+    for _,r in pairs(row) do eq(r:GetText(),"","hidden summary row clears every region") end
+end
 general.confcoinicons.set(nil,false)
 eq(player.options.coinicons,false,"explicit letters preference saved")
+for _,anchor in ipairs(summaryAnchors) do
+    SC.SetSummaryCash(anchor,12345)
+    local row=verifySummaryAnchors(anchor)
+    eq(plain(row[-78]),"g","letter gold fixed position")
+    eq(plain(row[-39]),"s","letter silver fixed position")
+    eq(plain(row[0]),"c","letter copper fixed position")
+    eq(plain(row[-13]),"45","letter mode retains numeric copper value")
+end
 local letters=SC.NiceCash(12345,true,false)
 assert(not letters:find("Icon",1,true) and letters:find("1g",1,true) and letters:find("23s",1,true) and letters:find("45c",1,true),"switching off icons restores letters")
 for _, amount in ipairs({12345,-12345,0}) do
@@ -616,6 +689,12 @@ eq(SC.TabMode(),nil,"legacy all chars tab ID preserved")
 SC.ShowValues()
 eq(AccountantFrameExtra:GetText(),"","all chars clears period label for pagination")
 eq(AccountantFrameExtraValue:GetText(),"","all chars clears period date for pagination")
+for i=1,3 do
+    for _,r in pairs(currencyRegions(summaryAnchors[i])) do
+        eq(r:GetText(),"","All Chars clears hidden income, expenditure and net rows")
+    end
+end
+assert(currencyRegions(AccountantFrameMoneyTotalValue)[0]:GetText()~="","All Chars retains total")
 SC.current_tab=1
 
 -- Broker settings affect the display, not raw currency totals.

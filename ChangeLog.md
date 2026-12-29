@@ -28,7 +28,7 @@
 - Replaced the main character selector with a modern scrollable dropdown that limits the height of long lists. Added a case-insensitive name/realm search box, including support for accented names and multiple search terms. Searching does not change the selected character or totals until a result is chosen.
 - Widened and reorganized the main window, amount columns, character rows and filters. Fixed overlapping title/selector, truncated labels and tabs extending outside the frame. Seven independent fixed-width tabs remain within the window with a clear selected state.
 - Moved the Week Start, Tracking since and Period start labels and dates into a single row directly above Revenue, below the character selector and search box.
-- Aligned all summary labels and values with common left and right anchors; removed trailing padding from signed currency amounts so Total Gold and other balances align consistently.
+- Aligned all summary labels and values with common left and right anchors; removed trailing padding from signed currency amounts so Total Gold and other balances align consistently. Gold, silver and copper now have independent fixed number and suffix columns across all summary rows, in both icon and letter modes.
 - Added a window-position lock and saved/restored window placement. The window is clamped to the screen. Fixed the Toggle Accountant keybind, and unified opening/closing from the minimap, slash commands and window controls. (#31, #50)
 - Added a single settings cog beside the close button, with a tooltip and direct access to Accountant settings. Minimap and addon-compartment right-click open the same settings page.
 

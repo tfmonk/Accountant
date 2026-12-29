@@ -1048,10 +1048,10 @@ function SC.SetLabels()
 		AccountantFrameTotalOut:SetText("");
 		AccountantFrameTotalWarband:SetText(L["Warband Bank"]..":");
 		AccountantFrameTotalFlow:SetText("");
-		AccountantFrameTotalInValue:SetText("");
-		AccountantFrameTotalOutValue:SetText("");
-		AccountantFrameTotalWarbandValue:SetText("");
-		AccountantFrameTotalFlowValue:SetText("");
+		SC.SetSummaryCash(AccountantFrameTotalInValue, nil)
+		SC.SetSummaryCash(AccountantFrameTotalOutValue, nil)
+		SC.SetSummaryCash(AccountantFrameTotalWarbandValue, nil)
+		SC.SetSummaryCash(AccountantFrameTotalFlowValue, nil)
 		AccountantFrameMoneyTotal:SetText(L["Total Gold "]..":");
 		--AccountantFrameResetButton:Hide();
 		AccountantFrameCacheBox:Hide()
@@ -2152,6 +2152,76 @@ SC.Print("Acc cash:"
 	return outstr, cash, gold, silver, copper
 end
 
+-- The summary value anchors are each 180 UI units wide. Give every
+-- denomination separate number and suffix regions so proportional glyphs,
+-- texture widths and signs cannot shift the neighboring denominations.
+local summaryCashRows = {}
+local summaryDenominations = {
+	{letter="g", icon="Gold", color="|cFFFFFF00", suffixX=-78, numberX=-91, numberWidth=89},
+	{letter="s", icon="Silver", color="|cFFCCCCCC", suffixX=-39, numberX=-52, numberWidth=24},
+	{letter="c", icon="Copper", color="|cFFFF6600", suffixX=0, numberX=-13, numberWidth=24},
+}
+
+local function SummaryCashRegion(anchor, x, width)
+	local region = AccountantFrame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+	region:SetSize(width, 12)
+	region:SetJustifyH("RIGHT")
+	region:SetJustifyV("MIDDLE")
+	region:SetWordWrap(false)
+	region:SetPoint("RIGHT", anchor, "RIGHT", x, 0)
+	return region
+end
+
+function SC.SetSummaryCash(anchor, value, showSign)
+	-- Keep the original fixed-size FontString as the alignment anchor.
+	anchor:SetText("")
+	local row = summaryCashRows[anchor]
+	if not row then
+		if value == nil then return end
+		row = {}
+		for i, denomination in ipairs(summaryDenominations) do
+			row[i] = {
+				number = SummaryCashRegion(anchor, denomination.numberX, denomination.numberWidth),
+				suffix = SummaryCashRegion(anchor, denomination.suffixX, 12),
+			}
+		end
+		summaryCashRows[anchor] = row
+	end
+
+	local texts = {}
+	local first
+	if value ~= nil then
+		local _, _, gold, silver, copper = SC.NiceCash(value, true, false)
+		if gold > 0 then
+			texts[1] = (string.format("%.0f", gold):reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", ""))
+		end
+		if gold > 0 or silver > 0 then
+			texts[2] = gold > 0 and string.format("%02d", silver) or tostring(silver)
+		end
+		texts[3] = (gold > 0 or silver > 0) and string.format("%02d", copper) or tostring(copper)
+		first = texts[1] and 1 or (texts[2] and 2 or 3)
+	end
+
+	local options = Accountant_SaveData and Accountant_SaveData[SC.player] and Accountant_SaveData[SC.player].options
+	local icons = options and options.coinicons ~= false
+	for i, denomination in ipairs(summaryDenominations) do
+		local number, suffix = "", ""
+		if texts[i] then
+			number = denomination.color..texts[i]..FONT_COLOR_CODE_CLOSE
+			if i == first and showSign and value ~= 0 then
+				number = (value > 0 and "|cff00FF00+ " or "|cffFF0000- ")..FONT_COLOR_CODE_CLOSE..number
+			end
+			if icons then
+				suffix = "|TInterface\\MoneyFrame\\UI-"..denomination.icon.."Icon:12:12|t"
+			else
+				suffix = denomination.color..denomination.letter..FONT_COLOR_CODE_CLOSE
+			end
+		end
+		row[i].number:SetText(number)
+		row[i].suffix:SetText(suffix)
+	end
+end
+
 function SC.WeekStart(weekstart, stamp)
 	weekstart = weekstart or Accountant_SaveData[SC.player].options.weekstart
 	local today = date("*t", stamp or time())
@@ -2268,9 +2338,9 @@ function SC.ShowValues() -- Set the Accountant values based on the user selectio
 		local TotalIn, TotalOut = SC.GetDetailForToons(SC.TabMode(), true)
 		diff = (TotalOut-TotalIn or 0);
 
-		AccountantFrameTotalInValue:SetText(SC.NiceCash(TotalIn, true, false));
-		AccountantFrameTotalOutValue:SetText(SC.NiceCash(TotalOut, true, false));
-		AccountantFrameTotalFlowValue:SetText(SC.NiceCash(diff, true, false))
+		SC.SetSummaryCash(AccountantFrameTotalInValue, TotalIn)
+		SC.SetSummaryCash(AccountantFrameTotalOutValue, TotalOut)
+		SC.SetSummaryCash(AccountantFrameTotalFlowValue, diff)
 
 		if diff > 0 then
 			AccountantFrameTotalFlow:SetText("|cFFFF3333"..L["Net Loss"]..":");
@@ -2312,9 +2382,8 @@ function SC.ShowValues() -- Set the Accountant values based on the user selectio
 		AccountantFrameExtraValue:SetText("");
 	end
 
-	local cash = SC.NiceCash(alltotal + TotalWarband, true, true)
-	AccountantFrameTotalWarbandValue:SetText(SC.NiceCash(TotalWarband, true, false));
-	AccountantFrameMoneyTotalValue:SetText(cash);
+	SC.SetSummaryCash(AccountantFrameTotalWarbandValue, TotalWarband)
+	SC.SetSummaryCash(AccountantFrameMoneyTotalValue, alltotal + TotalWarband, true)
 
 	SC.RefreshTabSelection();
 end
