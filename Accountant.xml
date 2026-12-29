@@ -29,6 +29,28 @@
 		<HighlightTexture file="Interface\Buttons\UI-Common-MouseHilight" alphaMode="ADD"/>
 	</Button>
 
+	<!-- Explicit numeric inputs keep the coin labels independent of the
+	     editable value and avoid MoneyInputFrameTemplate's internal widths. -->
+	<EditBox name="AccountantCacheInputTemplate" inherits="InputBoxTemplate" virtual="true" numeric="true" autoFocus="false">
+		<Layers>
+			<Layer level="OVERLAY">
+				<FontString parentKey="Denomination" inherits="GameFontHighlightSmall" justifyH="CENTER" justifyV="MIDDLE">
+					<Size x="12" y="14"/>
+					<Anchors><Anchor point="RIGHT" x="-4" y="0"/></Anchors>
+				</FontString>
+			</Layer>
+		</Layers>
+		<Scripts>
+			<OnLoad inherit="append">
+				self:SetTextInsets(4, 20, 0, 0);
+				self:SetJustifyH("RIGHT");
+			</OnLoad>
+			<OnEnterPressed>self:ClearFocus();</OnEnterPressed>
+			<OnEscapePressed>self:ClearFocus();</OnEscapePressed>
+			<OnTabPressed>Accountant.CacheFocusNext(self);</OnTabPressed>
+		</Scripts>
+	</EditBox>
+
 	<FontString name="AccountantTextTemplate" inherits="GameFontHighlightSmall" virtual="true">
 		<Size>
 			<AbsDimension x="120" y="10" />
@@ -640,25 +662,32 @@
 				<Anchors><Anchor point="BOTTOM" x="65" y="90"/></Anchors>
 				<Scripts><OnClick>Accountant.ChangeCharacterPage(1);</OnClick></Scripts>
 			</Button>
-			<Frame name="$parentCacheAmount" inherits="MoneyInputFrameTemplate">
+			<Frame name="$parentCacheAmount">
+				<Size x="220" y="22"/>
 				<Anchors>
-					<Anchor point="TOPLEFT" relativeTo="$parentCacheBox" relativePoint="BOTTOMLEFT">
-						<Offset>
-							<AbsDimension x="0" y="0" />
-						</Offset>
-					</Anchor>
+					<Anchor point="TOPLEFT" relativeTo="$parentCacheBox" relativePoint="BOTTOMLEFT" x="5" y="0"/>
 				</Anchors>
+				<Frames>
+					<EditBox name="$parentGold" inherits="AccountantCacheInputTemplate" letters="12">
+						<Size x="92" y="22"/>
+						<Anchors><Anchor point="LEFT" relativePoint="LEFT" x="0" y="0"/></Anchors>
+					</EditBox>
+					<EditBox name="$parentSilver" inherits="AccountantCacheInputTemplate" letters="2">
+						<Size x="52" y="22"/>
+						<Anchors><Anchor point="LEFT" relativeTo="$parentGold" relativePoint="RIGHT" x="12" y="0"/></Anchors>
+					</EditBox>
+					<EditBox name="$parentCopper" inherits="AccountantCacheInputTemplate" letters="2">
+						<Size x="52" y="22"/>
+						<Anchors><Anchor point="LEFT" relativeTo="$parentSilver" relativePoint="RIGHT" x="12" y="0"/></Anchors>
+					</EditBox>
+				</Frames>
 			</Frame>
 			<Button name="$parentCacheUpdate" inherits="UIPanelButtonTemplate">
 				<Size>
 					<AbsDimension x="80" y="22"/>
 				</Size>
 				<Anchors>
-					<Anchor point="LEFT" relativeTo="$parentCacheAmount" relativePoint="RIGHT">
-						<Offset>
-							<AbsDimension x="0" y="0"/>
-						</Offset>
-					</Anchor>
+					<Anchor point="LEFT" relativeTo="$parentCacheAmountCopper" relativePoint="RIGHT" x="12" y="0"/>
 				</Anchors>
 				<Scripts>
 					<OnClick>Accountant.CacheBoxUpdate();</OnClick>

@@ -22,6 +22,7 @@
 
 ### Characters and window layout
 
+- Fixed overlapping Cache Box controls with independently spaced gold, silver and copper inputs and an Update button anchored to the copper field. The denomination labels now follow the coin icon/letter preference immediately without discarding pending numeric edits.
 - Added a faint, fully bordered grid with horizontal row separators and vertical column dividers to the transaction and All Chars tables. Gold, silver and copper values use separate fixed positions inside the monetary cells in both icon and letter modes, with consistent right alignment and padding.
 - Fixed connected-realm filtering, matching normalized realm names instead of partial name matches. Added the **All Realms** scope to include every saved realm across factions; realm/faction filters consistently apply to the character selector, ledger and totals. (#46, #37, #31)
 - Character names now display as Name-Realm by default, with an account-wide **Show realm before character name** setting to switch to Realm-Name. Characters are always sorted by realm then character name, and same-name characters on different realms remain distinct.

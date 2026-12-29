@@ -91,6 +91,40 @@ assert int(row_size.attrib["y"]) + 1 == int(text_size.attrib["y"]) + 6, "vertica
 assert -int(text_offset.attrib["y"]) + int(text_size.attrib["y"]) / 2 == (int(row_size.attrib["y"]) + 1) / 2, "text centered vertically in row"
 assert -bottom < tabs_top, "grid ends above tabs"
 
+# Explicit Cache Box inputs have independent suffix regions and consistent
+# gaps (including Update), not the inherited money frame's reported width.
+cache_template = root.find("./ui:EditBox[@name='AccountantCacheInputTemplate']", NS)
+assert cache_template.attrib["inherits"] == "InputBoxTemplate"
+assert cache_template.attrib["numeric"] == "true" and cache_template.attrib["autoFocus"] == "false"
+suffix = cache_template.find("./ui:Layers/ui:Layer/ui:FontString[@parentKey='Denomination']", NS)
+assert suffix.find("./ui:Size", NS).attrib == {"x": "12", "y": "14"}
+assert suffix.find("./ui:Anchors/ui:Anchor", NS).attrib == {"point": "RIGHT", "x": "-4", "y": "0"}
+assert "SetTextInsets(4, 20, 0, 0)" in cache_template.find("./ui:Scripts/ui:OnLoad", NS).text
+cache = main.find("./ui:Frames/ui:Frame[@name='$parentCacheAmount']", NS)
+assert "inherits" not in cache.attrib
+cache_size = cache.find("./ui:Size", NS)
+fields = cache.findall("./ui:Frames/ui:EditBox", NS)
+assert [field.attrib["name"] for field in fields] == ["$parentGold", "$parentSilver", "$parentCopper"]
+assert all(field.attrib["inherits"] == "AccountantCacheInputTemplate" for field in fields)
+assert [field.attrib["letters"] for field in fields] == ["12", "2", "2"]
+for field, prev in zip(fields[1:],fields):
+    assert field.find("./ui:Anchors/ui:Anchor", NS).attrib == {
+        "point": "LEFT", "relativeTo": prev.attrib["name"], "relativePoint": "RIGHT", "x": "12", "y": "0"
+    }
+assert sum(int(field.find("./ui:Size", NS).attrib["x"]) for field in fields) + 24 == int(cache_size.attrib["x"])
+update = main.find("./ui:Frames/ui:Button[@name='$parentCacheUpdate']", NS)
+assert update.find("./ui:Anchors/ui:Anchor", NS).attrib == {
+    "point": "LEFT", "relativeTo": "$parentCacheAmountCopper", "relativePoint": "RIGHT", "x": "12", "y": "0"
+}
+assert all(int(field.find("./ui:Size", NS).attrib["y"]) == int(cache_size.attrib["y"]) for field in fields)
+button_size = update.find("./ui:Size/ui:AbsDimension", NS)
+assert int(button_size.attrib["y"]) == int(cache_size.attrib["y"])
+cache_label = main.find("./ui:Layers/ui:Layer/ui:FontString[@name='$parentCacheBox']", NS)
+label_offset = cache_label.find("./ui:Anchors/ui:Anchor/ui:Offset/ui:AbsDimension", NS)
+cache_offset = cache.find("./ui:Anchors/ui:Anchor", NS)
+assert int(label_offset.attrib["x"]) + int(cache_offset.attrib["x"]) + int(cache_size.attrib["x"]) + 12 + int(button_size.attrib["x"]) < width
+assert int(label_offset.attrib["y"]) - int(cache_size.attrib["y"]) > 0
+
 # Pagination is visible on All Chars only, in a centered row between the
 # bottom of the ledger and the top of the tabs.
 page_controls = [
@@ -185,4 +219,4 @@ for state in ["NormalTexture", "HighlightTexture"]:
     assert coords.attrib == {"left": "0", "right": "0.5", "top": "0", "bottom": "0.5"}, "show one cog, not the full sprite sheet"
 assert "Accountant.OpenSettings()" in cog.find("./ui:Scripts/ui:OnClick", NS).text
 assert "Accountant.SettingsButton_OnEnter(self)" in cog.find("./ui:Scripts/ui:OnEnter", NS).text
-print("PASS: seven independent tabs, correct visible order, all inside frame, period dates above Revenue, page controls above tabs, settings cog beside close button, faint grid aligned to columns and rows")
+print("PASS: seven independent tabs, correct visible order, all inside frame, period dates above Revenue, page controls above tabs, settings cog beside close button, faint grid aligned to columns and rows, Cache Box inputs and button spaced consistently")

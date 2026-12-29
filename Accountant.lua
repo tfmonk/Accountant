@@ -352,7 +352,8 @@ local acc_main_options = {
 			get = function() return Accountant_SaveData[SC.player].options.coinicons ~= false end,
 			set = function(_, value)
 				Accountant_SaveData[SC.player].options.coinicons = value
-				if AccountantFrame:IsVisible() then SC.ShowValues() end
+				SC.RefreshCacheCurrency()
+				if AccountantFrame:IsVisible() then SC.ShowValues(true) end
 				SC:LDB_Update()
 			end,
 		},
@@ -1187,6 +1188,7 @@ function SC.OnLoad()
 
 	SC.SetupTabs()
 
+	SC.RefreshCacheCurrency()
 	AccountantFrameCacheBox:SetText("Cache Box"..":") --;ACCLOC_NET..":");
 	AccountantFrameCacheUpdate:SetText("Update")
 	SC:LDB_Update()
@@ -1439,6 +1441,28 @@ end
 
 function SC.WeeklyReset()
 	SC.RollPeriods()
+end
+
+-- Keep denomination labels separate from numeric edit-box contents.
+function SC.RefreshCacheCurrency()
+	local icons = Accountant_SaveData[SC.player].options.coinicons ~= false
+	for _, name in ipairs({"Gold", "Silver", "Copper"}) do
+		local field = getglobal("AccountantFrameCacheAmount"..name)
+		field.Denomination:SetText(icons and ("|TInterface\\MoneyFrame\\UI-"..name.."Icon:12:12|t") or name:sub(1, 1):lower())
+	end
+end
+
+function SC.CacheFocusNext(field)
+	local fields = {AccountantFrameCacheAmountGold, AccountantFrameCacheAmountSilver, AccountantFrameCacheAmountCopper}
+	for i, input in ipairs(fields) do
+		if field == input then
+			local step = IsShiftKeyDown() and -1 or 1
+			local nextField = fields[(i - 1 + step) % #fields + 1]
+			nextField:SetFocus()
+			nextField:HighlightText()
+			return
+		end
+	end
 end
 
 function SC.CacheSetCopper(cash)
@@ -2337,7 +2361,7 @@ function SC.ChangeCharacterPage(delta)
 	SC.ShowValues()
 end
 
-function SC.ShowValues() -- Set the Accountant values based on the user selection
+function SC.ShowValues(preserveCacheInput) -- Set the Accountant values based on the user selection
 	SC.RollPeriods()
 
 	local str_pos
@@ -2386,7 +2410,9 @@ function SC.ShowValues() -- Set the Accountant values based on the user selectio
 		AccountantFrameCacheUpdate:Hide()
 	else
 		AccountantFrameCacheBox:Show()
-		SC.CacheSetCopper((Accountant_SaveData[SC.show_toons]["options"].cachebox or 0))
+		if not preserveCacheInput then
+			SC.CacheSetCopper((Accountant_SaveData[SC.show_toons]["options"].cachebox or 0))
+		end
 		AccountantFrameCacheAmount:Show()
 		AccountantFrameCacheUpdate:Show()
 	end

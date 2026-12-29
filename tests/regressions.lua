@@ -99,6 +99,10 @@ ChatFontNormal={}
 tinsert=table.insert
 AccountantFrame=frame()
 for _, name in ipairs({"Source","In","Out","TitleText","TotalIn","TotalInValue","TotalOut","TotalOutValue","TotalFlow","TotalFlowValue","TotalWarband","TotalWarbandValue","MoneyTotal","MoneyTotalValue","Extra","ExtraValue","CacheBox","CacheAmount","CacheAmountGold","CacheAmountSilver","CacheAmountCopper","CacheUpdate","AllianceToggleButton","AllianceToggleButtonText","HordeToggleButton","HordeToggleButtonText","AllRealmsToggleButton","AllRealmsToggleButtonText","CharacterPage","CharacterPrevious","CharacterNext"}) do _G["AccountantFrame"..name]=frame() end
+for _, name in ipairs({"Gold","Silver","Copper"}) do
+    _G["AccountantFrameCacheAmount"..name].Denomination=frame()
+end
+
 for i=1,15 do
     _G["AccountantFrameRow"..i]=frame()
     for _, field in ipairs({"Title","In","Out"}) do _G["AccountantFrameRow"..i..field]=frame() end
@@ -303,6 +307,74 @@ eq(openedCategory,101,"legacy AceConfig fallback opens root")
 SC.OptionsCategoryID=101
 
 local general=options["Accountant Main"].args
+-- Cache inputs keep raw values separate from denomination labels. Switching
+-- icons with the window open must not discard an unsubmitted amount.
+do
+    local gold, silver, copper=AccountantFrameCacheAmountGold, AccountantFrameCacheAmountSilver, AccountantFrameCacheAmountCopper
+    local fields={gold,silver,copper}
+    local names={"Gold","Silver","Copper"}
+    local focused, highlighted, shift
+    local previousShift=IsShiftKeyDown
+    IsShiftKeyDown=function() return shift end
+    for _,field in ipairs(fields) do
+        field.SetFocus=function(self) focused=self end
+        field.HighlightText=function(self) highlighted=self end
+    end
+    SC.CacheFocusNext(gold)
+    eq(focused,silver,"Tab moves to silver")
+    eq(highlighted,silver,"Tab selects the next value")
+    SC.CacheFocusNext(copper)
+    eq(focused,gold,"Tab cycles from copper to gold")
+    shift=true
+    SC.CacheFocusNext(gold)
+    eq(focused,copper,"Shift-Tab cycles backward")
+    IsShiftKeyDown=previousShift
+    for _,field in ipairs(fields) do
+        field.SetFocus=nil
+        field.HighlightText=nil
+    end
+    local oldCache=player.options.cachebox
+    local oldSelection, oldTab=SC.show_toons,SC.current_tab
+    local wasVisible=AccountantFrame:IsVisible()
+    for i,field in ipairs(fields) do
+        assert(field.Denomination:GetText():find("UI-"..names[i].."Icon",1,true),"initial cache icons")
+    end
+    SC.show_toons=SC.player
+    SC.current_tab=1
+    AccountantFrame:Show()
+    SC.ShowValues()
+    gold:SetText("123")
+    silver:SetText("45")
+    copper:SetText("67")
+    eq(SC.CacheGetCopper(),1234567,"cache converts numeric inputs to raw copper")
+    general.confcoinicons.set(nil,false)
+    for i,field in ipairs(fields) do
+        eq(field.Denomination:GetText(),names[i]:sub(1,1):lower(),"cache letter updates immediately")
+    end
+    eq(gold:GetText(),"123","pending gold text preserved")
+    eq(silver:GetText(),"45","pending silver text preserved")
+    eq(copper:GetText(),"67","pending copper text preserved")
+    eq(player.options.cachebox,oldCache,"style change does not save pending cache")
+    general.confcoinicons.set(nil,true)
+    for i,field in ipairs(fields) do
+        assert(field.Denomination:GetText():find("UI-"..names[i].."Icon",1,true),"cache icon restored")
+    end
+    eq(SC.CacheGetCopper(),1234567,"icons do not change input values")
+    SC.CacheBoxUpdate()
+    eq(player.options.cachebox,1234567,"Update saves only the numeric amount")
+    SC.CacheSetCopper(0)
+    eq(SC.CacheGetCopper(),0,"empty inputs represent zero")
+    player.options.cachebox=oldCache
+    SC.show_toons,SC.current_tab=oldSelection,oldTab
+    if not wasVisible then AccountantFrame:Hide() end
+    SC.ShowValues()
+    -- Preference also updates labels while Cache Box is hidden.
+    general.confcoinicons.set(nil,false)
+    eq(gold.Denomination:GetText(),"g","hidden cache gets letter preference")
+    general.confcoinicons.set(nil,true)
+    assert(gold.Denomination:GetText():find("UI-GoldIcon",1,true),"hidden cache restores icon")
+end
+
 eq(general.confcoinicons.get(),true,"coin icon setting on by default")
 -- All five summary rows use six reusable, independent number/suffix regions.
 local summaryAnchors={AccountantFrameTotalInValue,AccountantFrameTotalOutValue,
