@@ -65,7 +65,9 @@ Please help localize Accountant by submitting a translation here [Localization P
 ## Donations
 It's not necessary, but if you feel like supporting the development I'll gladly accept any amount.
 
-[![Donate on Paypal](https://www.paypalobjects.com/en_US/i/btn/btn_donateCC_LG.gif)](https://www.paypal.com/donate/?business=V8QUJL5X3TMG6&no_recurring=0&item_name=Thank+you+for+wanting+to+support+the+World+of+Warcraft+Accountant+Addon+Development&currency_code=GBP)
+[![Donate on PayPal](https://www.paypalobjects.com/en_US/i/btn/btn_donateCC_LG.gif)](https://paypal.me/evilmouse102)
+
+[**paypal.me/evilmouse102**](https://paypal.me/evilmouse102)
 
 
 ## Development tests
