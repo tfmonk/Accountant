@@ -1009,7 +1009,7 @@ function SC.RegisterEvents(self)
 end
 
 function SC.SetLabels()
-	local totalGoldLabel = L["Total Gold "]:gsub("%s+$", "")..":"
+	local totalGoldLabel = L["Total Gold"]..":"
 
 	local tt_str = ""
 	local tmpstr = ""

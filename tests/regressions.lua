@@ -1113,6 +1113,8 @@ do
         end
         dofile("Locale/"..file)
         assert(registered,"locale registers: "..file)
+        assert(localeTable["Total Gold"] == true or type(localeTable["Total Gold"]) == "string", "normalized total gold key: "..file)
+        assert(localeTable["Total Gold "] == nil, "no legacy trailing-space total gold key: "..file)
         assert(not seen[registered],"locale registered once: "..registered)
         seen[registered]=true
         for _,key in ipairs(keys) do

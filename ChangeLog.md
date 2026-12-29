@@ -14,7 +14,7 @@
 
 - Added calendar Month and Year reports alongside Session, Day, Week and Total, including category income, expenditure and net profit/loss. Month and Year appear between Week and Total. (#49, #53, #31)
 - Added period-start and tracking-since information so partial month/year totals are clearly identified.
-- Standardized the English financial summary and column heading to **Expenditure** (singular), matching Revenue. Removed the extra space before the colon in the Total Gold label.
+- Standardized the English financial summary and column heading to **Expenditure** (singular), matching Revenue. Removed the extra space before the colon in the Total Gold label and normalized its localization key across all locales.
 - Added an account-wide **Date format** setting under Data & Reporting: YYYY-MM-DD (ISO), DD/MM/YYYY and MM/DD/YYYY. Applies to Week Start, Tracking since, Period start and character last-seen dates; saved dates and exported dates always use ISO 8601, independent of display preference.
 - Added a **Use coin icons** option in General to switch gold, silver and copper between icons (the default) and the traditional g/s/c letters. Existing explicit preferences are retained. Added a separate **Gold only on broker** option that hides silver and copper on the broker without changing saved amounts. (#25)
 - Added independent broker options for total gold, profit/loss and the minimap tooltip, with a reporting period selector for all six periods. The selector follows the ledger tab order while retaining the existing saved setting IDs. Improved broker balance and category tooltip calculations. (#25, #31)
