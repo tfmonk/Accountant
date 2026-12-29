@@ -103,3 +103,6 @@ L["Week"] = "Semana"
 L["Week Day"] = true 
 L["Week Start"] = true 
 L["Yes"] = true
+L["Support"] = "Suporte"
+L["For support, bug reports or feature requests, please raise an issue on GitHub. Copy the address below into your browser."] = "Para obter ajuda, relatar erros ou solicitar recursos, abra uma issue no GitHub. Copie o endereço abaixo no seu navegador."
+L["GitHub issues URL"] = "URL das issues do GitHub"

@@ -1089,4 +1089,44 @@ player.options.coinicons=false
 SC.LoadSavedData()
 eq(player.options.coinicons,false,"explicit letters preference survives loading")
 assert(not SC.NiceCash(12345,true,false):find("Icon",1,true),"letters stay enabled after reinitializing")
+-- Every locale loaded by the manifest provides the new Support section.
+do
+    local manifestFile=assert(io.open("Locale/Locales.xml","r"))
+    local manifest=manifestFile:read("*a")
+    manifestFile:close()
+    local originalLibStub=LibStub
+    local seen={}
+    local keys={
+        "Support",
+        "For support, bug reports or feature requests, please raise an issue on GitHub. Copy the address below into your browser.",
+        "GitHub issues URL",
+    }
+    for file in manifest:gmatch('<Script file="([^"]+)"') do
+        local registered, localeTable=nil, {}
+        LibStub=function(name)
+            eq(name,"AceLocale-3.0","locale library")
+            return {NewLocale=function(_, addon, locale)
+                eq(addon,"Accountant","locale addon")
+                registered=locale
+                return localeTable
+            end}
+        end
+        dofile("Locale/"..file)
+        assert(registered,"locale registers: "..file)
+        assert(not seen[registered],"locale registered once: "..registered)
+        seen[registered]=true
+        for _,key in ipairs(keys) do
+            local value=localeTable[key]
+            if registered=="enUS" then
+                assert(value==true or type(value)=="string","English support key: "..key)
+            else
+                assert(type(value)=="string" and value~="" and value~=key,"translated support key: "..registered.." / "..key)
+            end
+        end
+    end
+    LibStub=originalLibStub
+    for _,locale in ipairs({"enUS","deDE","esES","esMX","frFR","itIT","koKR","ptBR","ruRU","zhCN","zhTW"}) do
+        assert(seen[locale],"locale manifest includes "..locale)
+    end
+end
 print("PASS: legacy date migration and period backups, connected/all realms, pagination, transactions, calendar rollovers, broker, export, keybind and options")

@@ -103,3 +103,6 @@ L["Week"] = "周"
 L["Week Day"] = "工作日"
 L["Week Start"] = "每周开始于"
 L["Yes"] = true
+L["Support"] = "支持"
+L["For support, bug reports or feature requests, please raise an issue on GitHub. Copy the address below into your browser."] = "如需帮助、报告错误或提出功能建议，请在 GitHub 上提交 Issue。将下方地址复制到浏览器中打开。"
+L["GitHub issues URL"] = "GitHub Issue 网址"
