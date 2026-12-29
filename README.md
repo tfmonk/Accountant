@@ -67,8 +67,6 @@ It's not necessary, but if you feel like supporting the development I'll gladly 
 
 [![Donate on PayPal](https://www.paypalobjects.com/en_US/i/btn/btn_donateCC_LG.gif)](https://paypal.me/evilmouse102)
 
-[**paypal.me/evilmouse102**](https://paypal.me/evilmouse102)
-
 
 ## Development tests
 
