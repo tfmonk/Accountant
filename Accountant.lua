@@ -19,8 +19,6 @@ SC.data = nil;
 SC.MaxRows = 15
 SC.characterPage = 1
 SC.mode = "";
-SC.refund_mode = "";
-SC.sender = "";
 SC.current_money = 0;
 SC.last_money = 0;
 SC.got_name = false;
@@ -42,6 +40,8 @@ local pendingBankCash, pendingBankBalance
 -- Never sample GetMoney until PLAYER_ENTERING_WORLD has made the player live.
 local worldActive = false
 local tradeExpected, tradeExpires
+local mailOpen, pendingMail = false, {}
+local MAIL_COLLECTION_TIMEOUT = 5
 local repairExpected, repairExpires
 local repairCandidate, confirmedRepair
 local lastPeriodDay
@@ -146,41 +146,66 @@ function SC.TabMode()
 	return SC.log_modes[SC.current_tab > 5 and SC.current_tab - 1 or SC.current_tab]
 end
 
-function SC.DetectAhMail()
-	for i = 1, GetInboxNumItems() do
-		local a, b, sender, subject, money = GetInboxHeaderInfo(i);
-		if (sender ~= nil) then
-			if (string.find(subject, L["Auction successful:"]) ~= nil) then
-				--DEFAULT_CHAT_FRAME:AddMessage("Debug: Auction successful");
-				return true;
-
-			elseif (string.find (subject, L["Outbid"]) ~= nil) then
-				SC.mode="IGNORE";
-				SC.refund_mode="AH";
-				SC.sender = Accountant.player;
-				return true;
-			end
+-- A collection request identifies the exact inbox index. Capture its header
+-- in a secure post-hook, before the asynchronous server response changes it.
+-- Never classify other gold based on unrelated messages in the inbox.
+local function MailCollectionMode(index, subject, canReply)
+	local invoiceType = GetInboxInvoiceInfo and GetInboxInvoiceInfo(index)
+	if invoiceType == "seller" or invoiceType == "seller_temp_invoice" or invoiceType == "buyer" then
+		return "AH"
+	end
+	-- Only use localized subject prefixes for system mail, not player replies.
+	-- Unknown system mail (including unverified BMAH refunds) stays in Mail.
+	if type(subject) == "string" and not canReply then
+		if subject:find(L["Auction successful:"], 1, true) == 1 or subject:find(L["Outbid"], 1, true) == 1 then
+			return "AH"
+		elseif subject:find(L["Order Declined:"], 1, true) == 1 or subject:find(L["Order Canceled:"], 1, true) == 1 then
+			return "CO"
 		end
+	end
+	return "MAIL"
+end
+
+local function PruneMailCollections(now)
+	while pendingMail[1] and pendingMail[1].expires < now do
+		table.remove(pendingMail, 1)
 	end
 end
 
-function SC.DetectCraftingOrder()
-	for i = 1, GetInboxNumItems() do
-		local a, b, sender, subject, money = GetInboxHeaderInfo(i);
-		if (sender ~= nil) then
-			if (string.find(subject, L["Order Declined:"]) ~= nil) then
-				SC.mode="IGNORE";
-				SC.refund_mode="CO";
-				SC.sender = Accountant.player;
-				return true;
-			elseif (string.find(subject, L["Order Canceled:"]) ~= nil) then
-				SC.mode="IGNORE";
-				SC.refund_mode="CO";
-				SC.sender = Accountant.player;
-				return true;
-			end
+local function QueueMailCollection(index)
+	if not worldActive or not SC.got_name or not SC.data or not mailOpen then return end
+	if type(index) ~= "number" or index < 1 then return end
+	local _, _, _, subject, amount, _, _, _, _, _, _, canReply = GetInboxHeaderInfo(index)
+	if type(amount) ~= "number" or amount <= 0 then return end
+	local now = GetTime()
+	PruneMailCollections(now)
+	pendingMail[#pendingMail + 1] = {
+		amount = amount, mode = MailCollectionMode(index, subject, canReply),
+		expires = now + MAIL_COLLECTION_TIMEOUT,
+	}
+end
+
+local function MatchMailCollections(diff)
+	local now = GetTime()
+	PruneMailCollections(now)
+	if diff <= 0 or not pendingMail[1] then return nil end
+	-- Match a FIFO prefix exactly. A single PLAYER_MONEY event may contain
+	-- several queued collections (e.g. an Open All operation).
+	local sum = 0
+	for i, entry in ipairs(pendingMail) do
+		sum = sum + entry.amount
+		if sum == diff then
+			local matched = {}
+			for _ = 1, i do matched[#matched + 1] = table.remove(pendingMail, 1) end
+			return matched
+		elseif sum > diff then
+			break
 		end
 	end
+	-- An ambiguous wallet increase must not borrow a category from a stale
+	-- mail request. Keep the ordinary context classification for this delta.
+	pendingMail = {}
+	return nil
 end
 
 function SC.ClearData()
@@ -947,7 +972,7 @@ function SC.RegisterEvents(self)
 	self:RegisterEvent("TRADE_REQUEST_CANCEL");
 
 	self:RegisterEvent("MAIL_SHOW");
-	self:RegisterEvent("MAIL_INBOX_UPDATE");
+	self:RegisterEvent("MAIL_FAILED");
 	self:RegisterEvent("MAIL_CLOSED");
 --	self:RegisterEvent("MAIL_SEND_INFO_UPDATE");
 --	self:RegisterEvent("MAIL_SEND_SUCCESS");
@@ -992,6 +1017,14 @@ function SC.RegisterEvents(self)
 	self:RegisterEvent("BANKFRAME_CLOSED");
 	self:RegisterEvent("BANKFRAME_OPENED");
 	self:RegisterEvent('PLAYERBANKSLOTS_CHANGED');
+
+	-- Observe collection APIs used by both Blizzard's mailbox and mail addons.
+	if type(TakeInboxMoney) == "function" then
+		hooksecurefunc("TakeInboxMoney", QueueMailCollection)
+	end
+	if type(AutoLootMailItem) == "function" then
+		hooksecurefunc("AutoLootMailItem", QueueMailCollection)
+	end
 
 	if type(RepairAllItems) == "function" then
 		hooksecurefunc("RepairAllItems", function()
@@ -2022,7 +2055,8 @@ function SC.OnEvent(event, arg1, arg2)
 		bankRefreshGeneration = bankRefreshGeneration + 1
 		bankRefreshPending = false
 		SC.bankopened, SC.could_repair = false, false
-		SC.mode, SC.sender, SC.refund_mode = "", "", ""
+		SC.mode = ""
+		mailOpen, pendingMail = false, {}
 		tradeExpected, tradeExpires = nil, nil
 		repairExpected, repairExpires, repairCandidate, confirmedRepair = nil, nil, nil, nil
 		-- Retain the last reliable balance, not a transient zero on logout.
@@ -2101,20 +2135,20 @@ function SC.OnEvent(event, arg1, arg2)
 	elseif event == "QUEST_FINISHED" then
 		-- Commented out due to quest window closing before money transaction
 		-- SC.mode = "";
-	--elseif event == "MAIL_SHOW" then
-		--SC.mode = "MAIL";
---		SC.show_events = true
-	elseif event == "MAIL_INBOX_UPDATE" then
-		if SC.DetectAhMail() then
-			SC.mode="AH";
-		elseif SC.DetectCraftingOrder() then
-			SC.mode="CO";
-    	else
-	     SC.mode = "MAIL";
-  end
+	elseif event == "MAIL_SHOW" then
+		mailOpen, pendingMail = true, {}
+		SC.mode = "MAIL"
+	elseif event == "MAIL_FAILED" then
+		-- The event does not identify a gold amount reliably; fall back to
+		-- ordinary context instead of matching a failed request later.
+		pendingMail = {}
 	elseif event == "MAIL_CLOSED" then
-		SC.mode = "";
---		SC.show_events = false
+		mailOpen = false
+		-- Collection can finish after the mailbox closes. Keep only a short
+		-- grace period for already-observed requests.
+		local expires = GetTime() + 2
+		for _, entry in ipairs(pendingMail) do entry.expires = math.min(entry.expires, expires) end
+		if SC.mode == "MAIL" then SC.mode = "" end
 	elseif event == "TRAINER_SHOW" then
 		SC.mode = "TRAIN";
 	elseif event == "TRAINER_CLOSED" then
@@ -2599,6 +2633,17 @@ function SC.Print2(msg)
 	ChatFrame4:AddMessage(format("Accountant: "..msg));
 end
 
+local function RecordMoneyChange(record, mode, diff)
+	if not SC.data[mode] then mode = "OTHER" end
+	local direction = diff > 0 and "In" or "Out"
+	for _, logmode in ipairs(SC.log_modes) do
+		local period = SC.data[mode][logmode]
+		period[direction] = period[direction] + math.abs(diff)
+		record.data[mode][logmode][direction] = period[direction]
+	end
+	if SC.verbose then SC.Print("Money change "..SC.NiceCash(diff, true, true).." ("..mode..")") end
+end
+
 function SC.UpdateLog(explicitMode, recordedDelta, observedCash)
 	if not SC.data or (not worldActive and observedCash == nil) then return end
 	SC.RollPeriods()
@@ -2611,6 +2656,7 @@ function SC.UpdateLog(explicitMode, recordedDelta, observedCash)
 	if diff == 0 then return end
 
 	local mode = explicitMode or SC.mode
+	local mailMatches
 	if not explicitMode then
 		if (repairExpected and GetTime() <= repairExpires and diff == -repairExpected)
 			or (confirmedRepair and GetTime() <= confirmedRepair.expires and diff == -confirmedRepair.amount) then
@@ -2618,6 +2664,9 @@ function SC.UpdateLog(explicitMode, recordedDelta, observedCash)
 			confirmedRepair = nil
 		elseif tradeExpected and GetTime() <= tradeExpires and diff == tradeExpected then
 			mode = "TRADE"
+			pendingMail = {}
+		else
+			mailMatches = MatchMailCollections(diff)
 		end
 		confirmedRepair = nil
 		repairCandidate = nil
@@ -2630,25 +2679,13 @@ function SC.UpdateLog(explicitMode, recordedDelta, observedCash)
 		tradeExpected, tradeExpires = nil, nil
 	end
 	local record = Accountant_SaveData[SC.player]
-	local refund = mode == "IGNORE" and Accountant_SaveData[SC.sender]
-	local refundMode = SC.refund_mode
-	if refund and refund.data[refundMode] and diff > 0 then
-		local postage = refundMode == "AH" and 0 or 30
-		for _, logmode in ipairs(SC.log_modes) do
-			local period = refund.data[refundMode][logmode]
-			period.Out = math.max(0, period.Out - math.max(0, diff - postage))
-			if SC.sender == SC.player then SC.data[refundMode][logmode].Out = period.Out end
+	if mailMatches then
+		for _, entry in ipairs(mailMatches) do
+			RecordMoneyChange(record, entry.mode, entry.amount)
 		end
 	else
-		if not SC.data[mode] then mode = "OTHER" end
-		local direction = diff > 0 and "In" or "Out"
-		for _, logmode in ipairs(SC.log_modes) do
-			local period = SC.data[mode][logmode]
-			period[direction] = period[direction] + math.abs(diff)
-			record.data[mode][logmode][direction] = period[direction]
-		end
+		RecordMoneyChange(record, mode, diff)
 	end
-	if SC.verbose then SC.Print("Money change "..SC.NiceCash(diff, true, true).." ("..mode..")") end
 	SC.ScheduleRefresh()
 end
 

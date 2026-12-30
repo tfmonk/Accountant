@@ -23,7 +23,16 @@ function CanMerchantRepair() return true end
 function InRepairMode() return repairMode end
 function RepairAllItems() hooks.RepairAllItems() end
 function hooksecurefunc(name, callback) hooks[name] = callback end
-function GetInboxNumItems() return 0 end
+local inbox = {}
+function GetInboxNumItems() error("mail classification must not scan the inbox") end
+function GetInboxHeaderInfo(index)
+    local m=inbox[index]
+    if not m then return end
+    return nil,nil,m.sender or "System",m.subject,m.amount,0,nil,nil,nil,nil,nil,m.canReply
+end
+function GetInboxInvoiceInfo(index) return inbox[index] and inbox[index].invoice end
+function TakeInboxMoney(index) hooks.TakeInboxMoney(index) end
+function AutoLootMailItem(index) hooks.AutoLootMailItem(index) end
 C_Bank = {FetchDepositedMoney=function() return bank end}
 C_AddOns = {GetAddOnMetadata=function(_, field) return field end}
 C_Timer = {After=function(_, callback) table.insert(timers, callback) end}
@@ -1113,6 +1122,94 @@ player.options.coinicons=false
 SC.LoadSavedData()
 eq(player.options.coinicons,false,"explicit letters preference survives loading")
 assert(not SC.NiceCash(12345,true,false):find("Icon",1,true),"letters stay enabled after reinitializing")
+-- Mail receipts are classified by the collected message, not the inbox.
+do
+    local function income(mode) return player.data[mode].Total.In end
+    local ah, mail, co, unknown = income("AH"), income("MAIL"), income("CO"), income("OTHER")
+    local function collect(index, delta, autoloot)
+        if autoloot then AutoLootMailItem(index) else TakeInboxMoney(index) end
+        table.remove(inbox,index)
+        SC.OnEvent("MAIL_INBOX_UPDATE") -- headers have already shifted
+        change(delta)
+    end
+    inbox={
+        {subject="Auction successful: Item",amount=1100,invoice="seller"},
+        {subject="From a friend",amount=200,canReply=true},
+        {subject="Order Canceled: Item",amount=300},
+        {subject="Auction successful: prank",amount=75,canReply=true},
+        {subject="Localized seller receipt",amount=400,invoice="seller"},
+        {subject="Outbid on Item",amount=500},
+        {subject="Order Declined: Item",amount=250},
+        {subject="Auction successful: no attached money",amount=0,invoice="seller"},
+    }
+    SC.OnEvent("MAIL_SHOW")
+    collect(2,200,false)
+    eq(income("MAIL"),mail+200,"personal mail stays Mail despite AH messages")
+    eq(income("AH"),ah,"uncollected auction mail cannot affect category")
+    collect(1,1100,false)
+    eq(income("AH"),ah+1100,"auction sale uses captured header after index shifts")
+    collect(1,300,true)
+    eq(income("CO"),co+300,"auto-looted crafting refund goes to Crafting Orders")
+    collect(1,75,true)
+    eq(income("MAIL"),mail+275,"replyable player mail with auction-like subject stays Mail")
+    collect(1,400,false)
+    eq(income("AH"),ah+1500,"invoice identifies seller without translated subject")
+    collect(1,500,false)
+    eq(income("AH"),ah+2000,"outbid refund stays auction revenue")
+    collect(1,250,true)
+    eq(income("CO"),co+550,"declined crafting order stays crafting revenue")
+    AutoLootMailItem(1)
+    change(60)
+    eq(income("MAIL"),mail+335,"zero-money mail does not establish an attribution")
+    SC.OnEvent("MAIL_CLOSED")
+    -- Multiple collected gold amounts can appear together in one wallet event.
+    SC.OnEvent("MAIL_SHOW")
+    inbox={{subject="Auction successful: A",amount=700},{subject="Personal",amount=50,canReply=true},{subject="Order Declined: B",amount=150}}
+    TakeInboxMoney(1); table.remove(inbox,1)
+    AutoLootMailItem(1); table.remove(inbox,1)
+    TakeInboxMoney(1); table.remove(inbox,1)
+    SC.OnEvent("MAIL_INBOX_UPDATE")
+    change(900)
+    eq(income("AH"),ah+2700,"coalesced wallet change keeps auction portion")
+    eq(income("MAIL"),mail+385,"coalesced wallet change keeps personal portion")
+    eq(income("CO"),co+700,"coalesced wallet change keeps crafting portion")
+    change(0)
+    eq(income("AH"),ah+2700,"duplicate money event does not replay mail")
+    -- Mail closed before the actual wallet event.
+    inbox={{subject="Auction successful: Late",amount=125}}
+    TakeInboxMoney(1)
+    SC.OnEvent("MAIL_CLOSED")
+    change(125)
+    eq(income("AH"),ah+2825,"late collection survives mailbox close")
+    -- Failure, expiry and mismatches never apply stale AH context.
+    SC.OnEvent("MAIL_SHOW")
+    inbox={{subject="Auction successful: Failed",amount=90}}
+    TakeInboxMoney(1)
+    SC.OnEvent("MAIL_FAILED")
+    change(90)
+    eq(income("MAIL"),mail+475,"failed collection cannot classify later same amount")
+    TakeInboxMoney(1)
+    clock=clock+6
+    change(90)
+    eq(income("MAIL"),mail+565,"expired request cannot classify later same amount")
+    TakeInboxMoney(1)
+    change(20)
+    change(90)
+    eq(income("MAIL"),mail+675,"mismatched positive wallet change discards ambiguous request")
+    TakeInboxMoney(1)
+    SC.OnEvent("MAIL_CLOSED")
+    clock=clock+3
+    change(90)
+    eq(income("OTHER"),unknown+90,"closed request expires without affecting later income")
+    eq(income("AH"),ah+2825,"no stale auction classification")
+    SC.OnEvent("MAIL_SHOW")
+    local beforeOut = player.data.MAIL.Total.Out
+    change(-30)
+    eq(player.data.MAIL.Total.Out,beforeOut+30,"mail postage remains Mail expenditure")
+    SC.OnEvent("MAIL_CLOSED")
+    eq(player.options.totalcash,money,"mail classification preserves actual wallet balance")
+    flush()
+end
 -- Every locale loaded by the manifest provides the new Support section.
 do
     local manifestFile=assert(io.open("Locale/Locales.xml","r"))
@@ -1155,4 +1252,4 @@ do
         assert(seen[locale],"locale manifest includes "..locale)
     end
 end
-print("PASS: legacy date migration and period backups, connected/all realms, pagination, transactions, calendar rollovers, broker, export, keybind and options")
+print("PASS: legacy date migration and period backups, connected/all realms, pagination, transactions, calendar rollovers, per-message mail, broker, export, keybind and options")

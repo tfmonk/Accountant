@@ -44,6 +44,7 @@
 
 ### Transaction tracking and migration
 
+- Classify collected money using the individual mail header and auction invoice, rather than scanning the entire inbox. Track exact requested amounts through inbox updates/closure, split coalesced collections in request order, and expire or discard failed/ambiguous requests. Normal mail, auction sales and known crafting/auction refunds keep their own categories; refunds remain revenue. Black Market refund classification still needs a verified mail example.
 - Fixed gold from accepted trades being classified as Unknown when the trade window closes before the money event. Match the expected incoming/outgoing amount and discard cancelled or expired trades. (#56)
 - Improved repair-cost classification for repair-all and individual repairs, including different money/durability event orders and early merchant closure. Match actual personal debits so guild-funded repairs do not create personal expenses or double-count spending. (#51)
 - Improved Warband bank accounting for asynchronous wallet and account-money events. Deposits and withdrawals are internal transfers rather than profit/loss; actual bank fees remain expenses. Ignore unrelated account-money changes outside the bank and include the Warband balance once in the main combined total.
