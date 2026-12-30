@@ -1231,6 +1231,103 @@ do
     eq(expense("REPAIRS"),repairs,"failed repair records no repair expense")
     eq(player.options.totalcash,money,"wallet unaffected by repair reclassification")
 end
+-- Auto-repair addons may run their MERCHANT_SHOW handler before ours.
+do
+    local function expense(mode) return player.data[mode].Total.Out end
+    local repairs, merchants, unknown = expense("REPAIRS"), expense("MERCH"), expense("OTHER")
+    local function close()
+        SC.OnEvent("MERCHANT_CLOSED")
+        flush()
+    end
+    -- A different vendor's old quote must not constrain the new auto-repair.
+    quote=950
+    SC.OnEvent("MERCHANT_SHOW")
+    close()
+    clock=clock+3
+    quote=0
+    RepairAllItems(false) -- other addon's handler, before Accountant opens
+    SC.OnEvent("MERCHANT_SHOW")
+    change(-340)
+    close()
+    repairs=repairs+340
+    eq(expense("REPAIRS"),repairs,"opening auto-repair with already-zero quote")
+    eq(expense("MERCH"),merchants,"unquoted auto-repair not merchant expenditure")
+    -- The debit itself may already have occurred before our post-hook
+    -- and before our MERCHANT_SHOW callback.
+    clock=clock+3
+    quote=0
+    change(-270)
+    RepairAllItems(false)
+    SC.OnEvent("MERCHANT_SHOW")
+    close()
+    repairs=repairs+270
+    eq(expense("REPAIRS"),repairs,"auto-repair debit before hook and merchant handler")
+    eq(expense("OTHER"),unknown,"pre-opening debit moved from unknown")
+    -- The reverse handler order also happens: our merchant handler sees
+    -- no quote, but an explicit repair request follows in the same opening.
+    clock=clock+3
+    quote=0
+    SC.OnEvent("MERCHANT_SHOW")
+    RepairAllItems(false)
+    change(-210)
+    close()
+    repairs=repairs+210
+    eq(expense("REPAIRS"),repairs,"auto-repair after our merchant handler with no quote")
+    -- Guild fallback when the original quote never became visible.
+    clock=clock+3
+    quote=0
+    RepairAllItems(true)
+    SC.OnEvent("MERCHANT_SHOW")
+    change(-180)
+    close()
+    repairs=repairs+180
+    eq(expense("REPAIRS"),repairs,"opening guild auto-repair records personal debit")
+    eq(expense("MERCH"),merchants,"all observed opening repair debits classified")
+    -- Known quote and partial guild debit but no quote-change event before close.
+    clock=clock+3
+    quote=800
+    RepairAllItems(true)
+    SC.OnEvent("MERCHANT_SHOW")
+    change(-150)
+    close()
+    repairs=repairs+150
+    eq(expense("REPAIRS"),repairs,"early guild auto-repair partial personal debit")
+    -- No debit means no personal expense; normal purchases must not steal
+    -- the provisional unquoted repair match regardless of event ordering.
+    clock=clock+3
+    quote=0
+    RepairAllItems(true)
+    SC.OnEvent("MERCHANT_SHOW")
+    flush()
+    eq(expense("REPAIRS"),repairs,"fully guild-funded auto-repair has no debit")
+    BuyMerchantItem(1,1)
+    change(-100)
+    close()
+    merchants=merchants+100
+    eq(expense("MERCH"),merchants,"ordinary purchase after zero-quote guild repair")
+    clock=clock+3
+    quote=0
+    RepairAllItems(false)
+    SC.OnEvent("MERCHANT_SHOW")
+    change(-95)
+    BuybackItem(1)
+    close()
+    merchants=merchants+95
+    eq(expense("MERCH"),merchants,"post-hook buyback cancels provisional unquoted repair")
+    eq(expense("REPAIRS"),repairs,"ordinary spending never added to repairs")
+    -- Opening fallback must expire rather than attribute a later debit.
+    clock=clock+3
+    quote=0
+    RepairAllItems(false)
+    SC.OnEvent("MERCHANT_SHOW")
+    clock=clock+3
+    change(-45)
+    close()
+    merchants=merchants+45
+    eq(expense("MERCH"),merchants,"unquoted repair expectation expires")
+    eq(expense("REPAIRS"),repairs,"no stale auto-repair expectation")
+    eq(player.options.totalcash,money,"auto-repair reclassification preserves balance")
+end
 -- Mail receipts are classified by the collected message, not the inbox.
 do
     local function income(mode) return player.data[mode].Total.In end
@@ -1411,4 +1508,4 @@ do
         assert(seen[locale],"locale manifest includes "..locale)
     end
 end
-print("PASS: legacy date migration and period backups, connected/all realms, pagination, transactions, calendar rollovers, guild repair fallback and event ordering, per-message mail and localized GlobalStrings, broker, export, keybind and options")
+print("PASS: legacy date migration and period backups, connected/all realms, pagination, transactions, calendar rollovers, guild repair fallback, early auto-repair and event ordering, per-message mail and localized GlobalStrings, broker, export, keybind and options")

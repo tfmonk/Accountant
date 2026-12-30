@@ -43,8 +43,9 @@ local tradeExpected, tradeExpires
 local mailOpen, pendingMail = false, {}
 local MAIL_COLLECTION_TIMEOUT = 5
 local repairAttempt, repairCandidate, confirmedRepair, repairObservation
-local repairPurchaseUntil, repairClosedAt
+local repairPurchaseUntil, repairClosedAt, repairOpenedAt
 local REPAIR_TIMEOUT = 2
+local REPAIR_OPENING_WINDOW = 0.5
 local lastPeriodDay
 local tmpstr = "";
 
@@ -273,7 +274,7 @@ local function PruneRepairTracking(now)
 	if repairObservation and now > repairObservation.expires then repairObservation = nil end
 end
 
-local function RepairAmountMatches(amount)
+local function RepairAmountMatches(amount, vendorContext)
 	if repairAttempt and repairAttempt.quote > 0 and amount == repairAttempt.quote then return true end
 	if confirmedRepair then
 		if amount == confirmedRepair.amount then return true end
@@ -281,19 +282,33 @@ local function RepairAmountMatches(amount)
 		-- the player. Require a confirmed reduction in the repair quote.
 		if repairAttempt and repairAttempt.guild and amount < confirmedRepair.amount then return true end
 	end
+	-- An explicit RepairAllItems call during vendor opening can finish
+	-- before either our MERCHANT_SHOW handler or the post-hook can read
+	-- the original quote. Match only an actual debit in that vendor
+	-- interaction; never invent spending from the zero quote.
+	if vendorContext and repairAttempt and repairAttempt.opening then
+		return repairAttempt.quote == 0 or (repairAttempt.guild and amount < repairAttempt.quote)
+	end
 	return false
+end
+
+local function DeferredRepairMatch(amount)
+	-- Quote-less opening matches and guild requests are provisional until
+	-- merchant purchase/buyback post-hooks have had a chance to run.
+	return repairAttempt and (repairAttempt.guild or
+		(repairAttempt.opening and (repairAttempt.quote == 0 or amount ~= repairAttempt.quote)))
 end
 
 local function ReclassifyRepairCandidate()
 	local candidate = repairCandidate
-	if not candidate or candidate.day ~= date("%Y-%m-%d") or not RepairAmountMatches(candidate.amount) then return end
+	if not candidate or candidate.day ~= date("%Y-%m-%d") or not RepairAmountMatches(candidate.amount, candidate.vendorContext) then return end
 	local function settle()
 		PruneRepairTracking(GetTime())
-		if repairCandidate ~= candidate or candidate.day ~= date("%Y-%m-%d") or not RepairAmountMatches(candidate.amount) then return end
+		if repairCandidate ~= candidate or candidate.day ~= date("%Y-%m-%d") or not RepairAmountMatches(candidate.amount, candidate.vendorContext) then return end
 		SC.ReclassifyRepair(candidate.amount, candidate.mode)
 		ClearRepairTracking()
 	end
-	if repairAttempt and repairAttempt.guild then
+	if DeferredRepairMatch(candidate.amount) then
 		-- Let any merchant-purchase post-hook invalidate the candidate before
 		-- moving money from Merchants. Fully guild-funded repairs have no debit.
 		if not candidate.scheduled then
@@ -333,21 +348,23 @@ local function OnRepairAll(guildBankRepair)
 	local now = GetTime()
 	PruneRepairTracking(now)
 	local canRepair = SC.could_repair or (CanMerchantRepair and CanMerchantRepair())
-	if not canRepair and not (repairClosedAt and now - repairClosedAt <= 0.5) then return end
+	local justClosed = repairClosedAt and now - repairClosedAt <= REPAIR_OPENING_WINDOW
+	if not canRepair and not justClosed then return end
+	local early = not SC.could_repair and canRepair
+	local opening = early or (repairOpenedAt and now - repairOpenedAt <= REPAIR_OPENING_WINDOW)
 	local current = canRepair and (tonumber((GetRepairAllCost())) or 0) or 0
-	local quote = math.max(current, SC.repair_cost or 0)
-	-- The game may update the quote before the secure post-hook, or even
-	-- deliver PLAYER_MONEY before it. Retain the earlier observed quote.
-	local observed = repairObservation
+	-- The cached quote belongs to the previous vendor until our handler
+	-- runs for this vendor. Do not match that stale price against auto-repair.
+	local quote = math.max(current, (not early and SC.repair_cost) or 0)
+	local observed = not early and repairObservation or nil
 	if observed then quote = math.max(quote, observed.previous) end
 	local guild = guildBankRepair == true or guildBankRepair == 1
-	if repairCandidate and now - repairCandidate.observedAt > 0.5 then repairCandidate = nil end
-	repairAttempt = {quote = quote, guild = guild, expires = now + REPAIR_TIMEOUT, early = not SC.could_repair and canRepair}
+	if repairCandidate and now - repairCandidate.observedAt > REPAIR_OPENING_WINDOW then repairCandidate = nil end
+	repairAttempt = {quote = quote, guild = guild, expires = now + REPAIR_TIMEOUT, early = early, opening = opening}
 	repairPurchaseUntil = nil
 	confirmedRepair = observed and {amount = observed.amount, expires = now + REPAIR_TIMEOUT} or nil
 	repairObservation = nil
-	-- The cost can already be zero after a synchronous repair. A known
-	-- prior debit is accepted only with a quote/confirmed decrease match.
+	-- A prior debit may already have been recorded before this post-hook.
 	ReclassifyRepairCandidate()
 end
 
@@ -2206,7 +2223,7 @@ function SC.OnEvent(event, arg1, arg2)
 		mailOpen, pendingMail = false, {}
 		tradeExpected, tradeExpires = nil, nil
 		ClearRepairTracking()
-		repairPurchaseUntil, repairClosedAt = nil, nil
+		repairPurchaseUntil, repairClosedAt, repairOpenedAt = nil, nil, nil
 		-- Retain the last reliable balance, not a transient zero on logout.
 		-- save the current tab for next login
 		Accountant_SaveData[Accountant.player]["options"]["current_tab"] =
@@ -2227,12 +2244,13 @@ function SC.OnEvent(event, arg1, arg2)
 		else
 			repairAttempt.early = nil
 		end
-		repairPurchaseUntil, repairClosedAt = nil, nil
+		repairPurchaseUntil, repairClosedAt, repairOpenedAt = nil, nil, now
 		SC.repair_cost = SC.could_repair and (tonumber((GetRepairAllCost())) or 0) or 0
 	elseif event == "MERCHANT_CLOSED" then
 		-- GetRepairAllCost is not reliable once the vendor is closed.
 		SC.could_repair = false
 		repairClosedAt = GetTime()
+		repairPurchaseUntil = nil
 		if SC.mode == "MERCH" then SC.mode = "" end
 	elseif event == "MERCHANT_UPDATE" or event == "UPDATE_INVENTORY_DURABILITY" then
 		ObserveRepairQuote()
@@ -2795,8 +2813,13 @@ function SC.UpdateLog(explicitMode, recordedDelta, observedCash)
 	if not explicitMode then
 		local now = GetTime()
 		PruneRepairTracking(now)
-		local matchesRepair = diff < 0 and RepairAmountMatches(-diff)
-		if matchesRepair and not (repairAttempt and repairAttempt.guild) then
+		-- Before our MERCHANT_SHOW fires, the merchant API can already
+		-- report a repair vendor. This is essential for auto-repair addons.
+		local vendorContext = diff < 0 and (SC.could_repair or
+			(CanMerchantRepair and CanMerchantRepair()) or
+			(repairAttempt and repairClosedAt and now - repairClosedAt <= REPAIR_TIMEOUT))
+		local matchesRepair = diff < 0 and RepairAmountMatches(-diff, vendorContext)
+		if matchesRepair and not DeferredRepairMatch(-diff) then
 			mode = "REPAIRS"
 			ClearRepairTracking()
 		elseif tradeExpected and now <= tradeExpires and diff == tradeExpected then
@@ -2807,12 +2830,12 @@ function SC.UpdateLog(explicitMode, recordedDelta, observedCash)
 			mailMatches = MatchMailCollections(diff)
 			-- Retain a recent merchant debit even before a RepairAllItems
 			-- post-hook runs. Only explicit repair/quote evidence can move it.
-			if diff < 0 and (repairAttempt or SC.could_repair) and
+			if diff < 0 and (repairAttempt or vendorContext) and
 				(not repairPurchaseUntil or now > repairPurchaseUntil or repairAttempt) then
 				repairCandidate = {
 					amount = -diff, mode = SC.data[mode] and mode or "OTHER",
 					expires = now + REPAIR_TIMEOUT, day = lastPeriodDay, observedAt = now,
-					inRepairMode = InRepairMode and InRepairMode(),
+					inRepairMode = InRepairMode and InRepairMode(), vendorContext = vendorContext,
 				}
 			elseif diff ~= 0 and not (repairCandidate and repairCandidate.scheduled) then
 				repairCandidate = nil
