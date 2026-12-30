@@ -36,6 +36,8 @@ local refreshPending = false
 local bankRefreshPending = false
 local bankRefreshGeneration = 0
 local pendingBankCash, pendingBankBalance
+local bankClosing = false
+local BANK_SETTLE_TIMEOUT = 1.5
 -- PLAYER_LEAVING_WORLD can report a transient zero balance during teardown.
 -- Never sample GetMoney until PLAYER_ENTERING_WORLD has made the player live.
 local worldActive = false
@@ -2324,12 +2326,12 @@ function SC.OnEvent(event, arg1, arg2)
 		if not SC.got_name or not SC.data then return end
 		-- Only a bank observation captured while the player was still live is
 		-- safe to settle. Never read GetMoney or the bank during world teardown.
-		if SC.bankopened and pendingBankCash ~= nil and pendingBankBalance ~= nil then
+		if (SC.bankopened or bankClosing) and pendingBankCash ~= nil and pendingBankBalance ~= nil then
 			SC.FlushBankMoney(pendingBankCash, pendingBankBalance)
 		end
 		pendingBankCash, pendingBankBalance = nil, nil
 		bankRefreshGeneration = bankRefreshGeneration + 1
-		bankRefreshPending = false
+		bankRefreshPending, bankClosing = false, false
 		SC.bankopened, SC.could_repair = false, false
 		SC.mode = ""
 		mailOpen, pendingMail = false, {}
@@ -2466,6 +2468,7 @@ function SC.OnEvent(event, arg1, arg2)
 	elseif event == "CRAFTINGORDERS_HIDE_CUSTOMER" then
 		SC.mode = "";
 	elseif event == "BANKFRAME_OPENED" then
+		if bankClosing then SC.FlushBankMoney(pendingBankCash, pendingBankBalance) end
 		SC.UpdateLog()
 		SC.bankcash = SC.last_money
 		SC.bankwarbandcash = C_Bank.FetchDepositedMoney(2) or 0
@@ -2473,27 +2476,64 @@ function SC.OnEvent(event, arg1, arg2)
 		SC.bankopened = true
 		SC.mode = "BANK"
 	elseif event == "BANKFRAME_CLOSED" then
-		if SC.bankopened then SC.FlushBankMoney() end
-		SC.bankopened = false
+		if SC.bankopened then
+			-- A transfer can complete after the bank is closed. Retain only
+			-- the observations from this interaction for a short grace period.
+			SC.ScheduleBankMoney()
+			SC.bankopened, bankClosing = false, true
+			if SC.BankMoneyMatched() then SC.FlushBankMoney(pendingBankCash, pendingBankBalance) end
+		end
 		if SC.mode == "BANK" then SC.mode = "" end
 	elseif event == "PLAYERBANKSLOTS_CHANGED" or event == "ACCOUNT_MONEY" then
-		if SC.bankopened then SC.ScheduleBankMoney() else SC.ScheduleRefresh() end
+		if SC.bankopened then
+			SC.ScheduleBankMoney()
+		elseif bankClosing and event == "ACCOUNT_MONEY" then
+			local bank = C_Bank.FetchDepositedMoney(2)
+			if bank ~= nil then pendingBankBalance = bank end
+			if SC.BankMoneyMatched() then SC.FlushBankMoney(pendingBankCash, pendingBankBalance) end
+		else
+			SC.ScheduleRefresh()
+		end
 	elseif event == "PLAYER_MONEY" then
-		if SC.bankopened then SC.ScheduleBankMoney() else SC.UpdateLog(nil, nil, nil, true) end
+		if SC.bankopened then
+			SC.ScheduleBankMoney()
+		elseif bankClosing then
+			local cash = GetMoney()
+			local bankDelta = pendingBankBalance - SC.bankwarbandcash
+			local cashDelta = cash - SC.bankcash
+			-- Outside the bank, only a wallet event that exactly completes an
+			-- already-observed transfer is allowed to join the closed session.
+			if SC.mode == "" and bankDelta ~= 0 and cashDelta == -bankDelta then
+				SC.FlushBankMoney(cash, pendingBankBalance)
+			else
+				SC.FlushBankMoney(pendingBankCash, pendingBankBalance)
+				SC.UpdateLog(nil, nil, nil, true)
+			end
+		else
+			SC.UpdateLog(nil, nil, nil, true)
+		end
 	end
 	if SC.verbose and SC.mode ~= oldmode then
         SC.Print("Accountant mode changed to '"..SC.mode.."'");
     end
 end
 
--- ACCOUNT_MONEY and PLAYER_MONEY can arrive in either order. Settle only
--- banking events together; never use the bank snapshots when the bank is closed.
+-- ACCOUNT_MONEY and PLAYER_MONEY can arrive in either order, including
+-- across separate frames. Do not classify an unmatched leg as a bank fee
+-- until it has had a bounded opportunity to reconcile with the other leg.
+function SC.BankMoneyMatched()
+	return pendingBankCash ~= nil and pendingBankBalance ~= nil
+		and pendingBankCash - SC.bankcash == SC.bankwarbandcash - pendingBankBalance
+end
+
 function SC.FlushBankMoney(cash, bank)
-	if not SC.bankopened then return end
+	if not SC.bankopened and not bankClosing then return end
 	if not worldActive and (cash == nil or bank == nil) then return end
 	cash = cash or GetMoney()
-	bank = bank or C_Bank.FetchDepositedMoney(2) or 0
+	bank = bank or C_Bank.FetchDepositedMoney(2) or SC.bankwarbandcash
 	pendingBankCash, pendingBankBalance = nil, nil
+	bankRefreshGeneration = bankRefreshGeneration + 1
+	bankRefreshPending, bankClosing = false, false
 	local cashDelta = cash - SC.bankcash
 	local bankDelta = bank - SC.bankwarbandcash
 	local recorded = cashDelta
@@ -2509,16 +2549,31 @@ end
 
 function SC.ScheduleBankMoney()
 	if not worldActive or not SC.bankopened then return end
-	-- Keep the most recent live observation for a logout before the timer fires.
+	-- Keep the most recent live observation for a logout before settlement.
 	pendingBankCash = GetMoney()
-	pendingBankBalance = C_Bank.FetchDepositedMoney(2) or 0
+	pendingBankBalance = C_Bank.FetchDepositedMoney(2) or pendingBankBalance or SC.bankwarbandcash
 	if bankRefreshPending then return end
 	bankRefreshPending = true
 	local generation = bankRefreshGeneration
+	local function refreshObservation()
+		if SC.bankopened then
+			pendingBankCash = GetMoney()
+			pendingBankBalance = C_Bank.FetchDepositedMoney(2) or pendingBankBalance or SC.bankwarbandcash
+		end
+	end
+	local function settle()
+		if generation ~= bankRefreshGeneration or not worldActive or not (SC.bankopened or bankClosing) then return end
+		refreshObservation()
+		SC.FlushBankMoney(pendingBankCash, pendingBankBalance)
+	end
 	C_Timer.After(0.1, function()
-		if generation ~= bankRefreshGeneration then return end
-		bankRefreshPending = false
-		if worldActive and SC.bankopened then SC.FlushBankMoney() end
+		if generation ~= bankRefreshGeneration or not worldActive or not (SC.bankopened or bankClosing) then return end
+		refreshObservation()
+		if SC.BankMoneyMatched() then
+			SC.FlushBankMoney(pendingBankCash, pendingBankBalance)
+		else
+			C_Timer.After(BANK_SETTLE_TIMEOUT, settle)
+		end
 	end)
 end
 

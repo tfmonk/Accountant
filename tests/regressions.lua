@@ -888,6 +888,85 @@ SC.OnEvent("ACCOUNT_MONEY")
 flush()
 eq(player.data.BANK.Session.Out,200,"account money outside a bank does not record phantom fees")
 
+-- Bank updates can be separated by more than the initial coalescing timer.
+local function bankTimerFrame()
+    local pending = timers
+    timers = {}
+    clock = clock + 0.1
+    for _, callback in ipairs(pending) do callback() end
+end
+do
+    local bankOut, bankIn = player.data.BANK.Session.Out, player.data.BANK.Session.In
+    SC.OnEvent("BANKFRAME_OPENED")
+    change(-1500)
+    bankTimerFrame()
+    eq(player.data.BANK.Session.Out,bankOut,"wallet-first deposit not prematurely booked")
+    bank=bank+1500
+    SC.OnEvent("ACCOUNT_MONEY")
+    flush()
+    eq(player.data.BANK.Session.Out,bankOut,"delayed deposit is neutral")
+    bank=bank-600
+    SC.OnEvent("ACCOUNT_MONEY")
+    bankTimerFrame()
+    change(600)
+    flush()
+    eq(player.data.BANK.Session.In,bankIn,"delayed bank-first withdrawal is neutral")
+    -- A transfer plus a genuine bank fee should only record the fee.
+    change(-1200)
+    bankTimerFrame()
+    bank=bank+1000
+    SC.OnEvent("ACCOUNT_MONEY")
+    flush()
+    bankOut=bankOut+200
+    eq(player.data.BANK.Session.Out,bankOut,"delayed transfer plus genuine fee")
+    -- Closing between the two observations must not lose the transfer.
+    change(-750)
+    bankTimerFrame()
+    SC.OnEvent("BANKFRAME_CLOSED")
+    bank=bank+750
+    SC.OnEvent("ACCOUNT_MONEY")
+    flush()
+    eq(player.data.BANK.Session.Out,bankOut,"wallet-first deposit with immediate bank closure")
+    SC.OnEvent("BANKFRAME_OPENED")
+    bank=bank-500
+    SC.OnEvent("ACCOUNT_MONEY")
+    bankTimerFrame()
+    SC.OnEvent("BANKFRAME_CLOSED")
+    change(500)
+    flush()
+    eq(player.data.BANK.Session.In,bankIn,"bank-first withdrawal with immediate bank closure")
+    -- A real bank fee remains a fee even if no account-money event follows.
+    SC.OnEvent("BANKFRAME_OPENED")
+    change(-45)
+    bankTimerFrame()
+    SC.OnEvent("BANKFRAME_CLOSED")
+    flush()
+    bankOut=bankOut+45
+    eq(player.data.BANK.Session.Out,bankOut,"unmatched fee survives bank closure and timeout")
+    -- A stale bank timer must not affect a new bank interaction, or
+    -- swallow an unrelated gain after the old bank is closed.
+    SC.OnEvent("BANKFRAME_OPENED")
+    change(-30)
+    bankTimerFrame()
+    SC.OnEvent("BANKFRAME_CLOSED")
+    SC.OnEvent("QUEST_COMPLETE")
+    local questIn=player.data.QUEST.Session.In
+    change(99)
+    flush()
+    eq(player.data.QUEST.Session.In,questIn+99,"unrelated gain after bank close retains category")
+    eq(player.data.BANK.Session.Out,bankOut+30,"closed bank fee recorded once")
+    SC.OnEvent("BANKFRAME_OPENED")
+    change(-80)
+    bank=bank+80
+    SC.OnEvent("ACCOUNT_MONEY")
+    SC.OnEvent("BANKFRAME_CLOSED")
+    SC.OnEvent("BANKFRAME_OPENED")
+    flush()
+    eq(player.data.BANK.Session.Out,bankOut+30,"stale bank timer cannot record a new fee")
+    SC.OnEvent("BANKFRAME_CLOSED")
+    flush()
+end
+
 -- Date rollovers while still logged in.
 local lifetime=player.data.LOOT.Total.In
 SetTime(2027,1,1)
@@ -1646,4 +1725,4 @@ do
         assert(seen[locale],"locale manifest includes "..locale)
     end
 end
-print("PASS: legacy date migration and period backups, connected/all realms, pagination, transactions, calendar rollovers, guild repair fallback, early auto-repair, mixed merchant sales and event ordering, per-message mail and localized GlobalStrings, broker, export, keybind and options")
+print("PASS: legacy date migration and period backups, connected/all realms, pagination, transactions, calendar rollovers, guild repair fallback, early auto-repair, mixed merchant sales and event ordering, delayed Warband transfers, per-message mail and localized GlobalStrings, broker, export, keybind and options")
