@@ -21,7 +21,9 @@ function GetTargetTradeMoney() return tradeIn end
 function GetRepairAllCost() return quote, quote > 0 end
 function CanMerchantRepair() return true end
 function InRepairMode() return repairMode end
-function RepairAllItems() hooks.RepairAllItems() end
+function RepairAllItems(guildBankRepair) hooks.RepairAllItems(guildBankRepair) end
+function BuyMerchantItem(index, quantity) hooks.BuyMerchantItem(index, quantity) end
+function BuybackItem(index) hooks.BuybackItem(index) end
 function hooksecurefunc(name, callback) hooks[name] = callback end
 -- Mock the runtime GlobalStrings exposed by Retail, not addon translations.
 AUCTION_SOLD_MAIL_SUBJECT = "Auction successful: %s"
@@ -1134,6 +1136,101 @@ player.options.coinicons=false
 SC.LoadSavedData()
 eq(player.options.coinicons,false,"explicit letters preference survives loading")
 assert(not SC.NiceCash(12345,true,false):find("Icon",1,true),"letters stay enabled after reinitializing")
+-- Repair-all guild fallback and event-order regressions. A repair is
+-- personal expenditure only if there is an actual matching wallet debit.
+do
+    local function expense(mode) return player.data[mode].Total.Out end
+    local repairs, merchants, unknown=expense("REPAIRS"),expense("MERCH"),expense("OTHER")
+    local function open(cost)
+        quote=cost
+        SC.OnEvent("MERCHANT_SHOW")
+    end
+    local function close()
+        SC.OnEvent("MERCHANT_CLOSED")
+        flush()
+    end
+    -- Debit and reduced quote arrive before RepairAllItems' post-hook.
+    open(1000)
+    change(-350)
+    quote=0
+    SC.OnEvent("MERCHANT_UPDATE")
+    RepairAllItems(true)
+    close()
+    repairs=repairs+350
+    eq(expense("REPAIRS"),repairs,"guild fallback debit before hook reclassified")
+    eq(expense("MERCH"),merchants,"pre-hook debit is not double counted")
+    -- Quote changes before the wallet event; only part was personal gold.
+    open(800)
+    RepairAllItems(true)
+    quote=0
+    SC.OnEvent("MERCHANT_UPDATE")
+    SC.OnEvent("UPDATE_INVENTORY_DURABILITY")
+    change(-250)
+    close()
+    repairs=repairs+250
+    eq(expense("REPAIRS"),repairs,"partial personal debit after guild repair and quote update")
+    eq(expense("MERCH"),merchants,"partial debit removed from merchants")
+    -- Money arrives before quote confirmation and the window closes quickly.
+    open(600)
+    RepairAllItems(true)
+    change(-120)
+    quote=0
+    SC.OnEvent("MERCHANT_UPDATE")
+    close()
+    repairs=repairs+120
+    eq(expense("REPAIRS"),repairs,"partial debit reclassified after quote update")
+    eq(expense("MERCH"),merchants,"partial money-first repair not double counted")
+    open(450)
+    RepairAllItems(true)
+    SC.OnEvent("MERCHANT_CLOSED")
+    change(-450)
+    flush()
+    repairs=repairs+450
+    eq(expense("REPAIRS"),repairs,"full personal fallback after merchant closes")
+    eq(expense("OTHER"),unknown,"late repair not left as unknown")
+    -- A guild repair paid entirely by the guild has no personal expenditure.
+    open(500)
+    RepairAllItems(true)
+    quote=0
+    SC.OnEvent("MERCHANT_UPDATE")
+    flush()
+    eq(expense("REPAIRS"),repairs,"fully guild-funded repair records no expense")
+    BuyMerchantItem(1,1)
+    change(-500)
+    close()
+    merchants=merchants+500
+    eq(expense("MERCH"),merchants,"same-price purchase after guild repair stays merchant")
+    eq(expense("REPAIRS"),repairs,"purchase cannot consume guild repair expectation")
+    open(700)
+    RepairAllItems(true)
+    quote=0
+    SC.OnEvent("MERCHANT_UPDATE")
+    change(-700) -- money event before purchase post-hook
+    BuybackItem(1)
+    close()
+    merchants=merchants+700
+    eq(expense("MERCH"),merchants,"purchase post-hook cancels pending same-price repair candidate")
+    eq(expense("REPAIRS"),repairs,"no false personal repair from same-price buyback")
+    open(300)
+    change(-300)
+    quote=0
+    SC.OnEvent("MERCHANT_UPDATE")
+    RepairAllItems(false)
+    close()
+    repairs=repairs+300
+    eq(expense("REPAIRS"),repairs,"ordinary personal repair money before post-hook")
+    eq(expense("MERCH"),merchants,"prior merchant spending preserved")
+    -- Failed guild repair with another unrelated purchase must not move it.
+    open(900)
+    RepairAllItems(true)
+    BuyMerchantItem(1,1)
+    change(-200)
+    close()
+    merchants=merchants+200
+    eq(expense("MERCH"),merchants,"failed repair followed by normal purchase")
+    eq(expense("REPAIRS"),repairs,"failed repair records no repair expense")
+    eq(player.options.totalcash,money,"wallet unaffected by repair reclassification")
+end
 -- Mail receipts are classified by the collected message, not the inbox.
 do
     local function income(mode) return player.data[mode].Total.In end
@@ -1314,4 +1411,4 @@ do
         assert(seen[locale],"locale manifest includes "..locale)
     end
 end
-print("PASS: legacy date migration and period backups, connected/all realms, pagination, transactions, calendar rollovers, per-message mail and localized GlobalStrings, broker, export, keybind and options")
+print("PASS: legacy date migration and period backups, connected/all realms, pagination, transactions, calendar rollovers, guild repair fallback and event ordering, per-message mail and localized GlobalStrings, broker, export, keybind and options")
