@@ -146,6 +146,53 @@ function SC.TabMode()
 	return SC.log_modes[SC.current_tab > 5 and SC.current_tab - 1 or SC.current_tab]
 end
 
+-- Blizzard supplies the subject templates in the client's own language.
+-- Match the full formatted subject, including languages that put the item
+-- first. Escape literal Lua pattern characters and handle positional tokens.
+local function MailSubjectMatches(subject, template)
+	if type(template) ~= "string" or template == "" then return false end
+	local pattern, literal, i = {"^"}, false, 1
+	while i <= #template do
+		local char = template:sub(i, i)
+		if char == "%" then
+			local token = template:sub(i):match("^%%(%d+%$[sd])") or template:sub(i):match("^%%([sd%%])")
+			if not token then return false end
+			local kind = token:sub(-1)
+			if kind == "s" then
+				pattern[#pattern + 1] = ".+"
+			elseif kind == "d" then
+				pattern[#pattern + 1] = "%d+"
+			else
+				pattern[#pattern + 1] = "%%"
+				literal = true
+			end
+			i = i + #token + 1
+		else
+			if ("^$()%.[]*+-?"):find(char, 1, true) then char = "%" .. char end
+			pattern[#pattern + 1] = char
+			if char:find("%S") then literal = true end
+			i = i + 1
+		end
+	end
+	-- A missing or generic format such as "%s" cannot identify system mail.
+	if not literal then return false end
+	pattern[#pattern + 1] = "$"
+	return subject:match(table.concat(pattern)) ~= nil
+end
+
+local mailSubjectFormats = {
+	AH = {
+		"AUCTION_SOLD_MAIL_SUBJECT", "AUCTION_OUTBID_MAIL_SUBJECT",
+		"AUCTION_EXPIRED_MAIL_SUBJECT", "AUCTION_REMOVED_MAIL_SUBJECT",
+		"AUCTION_WON_MAIL_SUBJECT", "AUCTION_INVOICE_MAIL_SUBJECT",
+	},
+	CO = {
+		"CONSORTIUM_CANCEL_MAIL_SUBJECT_FMT", "CONSORTIUM_REJECT_MAIL_SUBJECT_FMT",
+		"CONSORTIUM_EXPIRE_MAIL_SUBJECT_FMT", "CONSORTIUM_FULFILL_MAIL_SUBJECT_FMT",
+		"CONSORTIUM_AUTO_FULFILL_MAIL_SUBJECT_FMT",
+	},
+}
+
 -- A collection request identifies the exact inbox index. Capture its header
 -- in a secure post-hook, before the asynchronous server response changes it.
 -- Never classify other gold based on unrelated messages in the inbox.
@@ -154,14 +201,20 @@ local function MailCollectionMode(index, subject, canReply)
 	if invoiceType == "seller" or invoiceType == "seller_temp_invoice" or invoiceType == "buyer" then
 		return "AH"
 	end
-	-- Only use localized subject prefixes for system mail, not player replies.
-	-- Unknown system mail (including unverified BMAH refunds) stays in Mail.
+	-- Only match subject templates for system mail, not player replies.
+	-- Missing client globals or unknown subjects safely fall back to Mail.
 	if type(subject) == "string" and not canReply then
-		if subject:find(L["Auction successful:"], 1, true) == 1 or subject:find(L["Outbid"], 1, true) == 1 then
-			return "AH"
-		elseif subject:find(L["Order Declined:"], 1, true) == 1 or subject:find(L["Order Canceled:"], 1, true) == 1 then
-			return "CO"
+		local matched
+		for mode, names in pairs(mailSubjectFormats) do
+			for _, name in ipairs(names) do
+				if MailSubjectMatches(subject, _G[name]) then
+					if matched and matched ~= mode then return "MAIL" end
+					matched = mode
+					break
+				end
+			end
 		end
+		if matched then return matched end
 	end
 	return "MAIL"
 end

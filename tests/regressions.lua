@@ -23,6 +23,18 @@ function CanMerchantRepair() return true end
 function InRepairMode() return repairMode end
 function RepairAllItems() hooks.RepairAllItems() end
 function hooksecurefunc(name, callback) hooks[name] = callback end
+-- Mock the runtime GlobalStrings exposed by Retail, not addon translations.
+AUCTION_SOLD_MAIL_SUBJECT = "Auction successful: %s"
+AUCTION_OUTBID_MAIL_SUBJECT = "Outbid on %s"
+AUCTION_EXPIRED_MAIL_SUBJECT = "Auction expired: %s"
+AUCTION_REMOVED_MAIL_SUBJECT = "Auction canceled: %s"
+AUCTION_WON_MAIL_SUBJECT = "Auction won: %s"
+AUCTION_INVOICE_MAIL_SUBJECT = "Sale Pending: %s"
+CONSORTIUM_CANCEL_MAIL_SUBJECT_FMT = "Order Canceled: %s"
+CONSORTIUM_REJECT_MAIL_SUBJECT_FMT = "Order Declined: %s"
+CONSORTIUM_EXPIRE_MAIL_SUBJECT_FMT = "Order Expired: %s"
+CONSORTIUM_FULFILL_MAIL_SUBJECT_FMT = "Order Filled: %s"
+CONSORTIUM_AUTO_FULFILL_MAIL_SUBJECT_FMT = "Order Sent: %s"
 local inbox = {}
 function GetInboxNumItems() error("mail classification must not scan the inbox") end
 function GetInboxHeaderInfo(index)
@@ -1210,6 +1222,53 @@ do
     eq(player.options.totalcash,money,"mail classification preserves actual wallet balance")
     flush()
 end
+-- Runtime GlobalStrings support localized prefixes, suffixes, formatting,
+-- and literal pattern characters without maintaining AceLocale copies.
+do
+    SC.OnEvent("MAIL_SHOW")
+    local function verify(subject, mode, invoice, canReply)
+        local modes={"AH","CO","MAIL"}
+        local before={}
+        for _,category in ipairs(modes) do before[category]=player.data[category].Total.In end
+        inbox={{subject=subject,amount=42,invoice=invoice,canReply=canReply}}
+        TakeInboxMoney(1)
+        inbox={}
+        change(42)
+        for _,category in ipairs(modes) do
+            eq(player.data[category].Total.In,before[category]+(category==mode and 42 or 0),
+                tostring(subject).." / "..category)
+        end
+    end
+    verify("Auction expired: Sword","AH")
+    verify("Auction canceled: Sword","AH")
+    verify("Auction won: Sword","AH")
+    verify("Sale Pending: Sword","AH")
+    verify("Order Expired: Sword","CO")
+    verify("Order Filled: Sword","CO")
+    verify("Order Sent: Sword","CO")
+    -- A subject with an item-first localized format must match in full.
+    AUCTION_OUTBID_MAIL_SUBJECT="竞标%s失败"
+    verify("竞标长剑失败","AH")
+    verify("竞标长剑","MAIL")
+    verify("竞标长剑失败额外","MAIL")
+    verify("Outbid on Sword","MAIL") -- no hard-coded English fallback
+    CONSORTIUM_CANCEL_MAIL_SUBJECT_FMT="%1$s – commande annulée (100%%)."
+    verify("Épée – commande annulée (100%).","CO")
+    verify("Épée – commande annulée (100%)x","MAIL")
+    verify("Épée – commande annulée (100%).","MAIL",nil,true)
+    -- Invoice classification remains first priority even if a subject looks
+    -- like a crafting order. Unrecognized or unavailable formats are safe.
+    verify("Épée – commande annulée (100%).","AH","seller")
+    AUCTION_EXPIRED_MAIL_SUBJECT=nil
+    verify("Auction expired: Sword","MAIL")
+    AUCTION_REMOVED_MAIL_SUBJECT="%s"
+    verify("Unrecognized system mail","MAIL")
+    AUCTION_WON_MAIL_SUBJECT="%q"
+    verify("Auction won: Sword","MAIL")
+    verify(nil,"MAIL")
+    SC.OnEvent("MAIL_CLOSED")
+    flush()
+end
 -- Every locale loaded by the manifest provides the new Support section.
 do
     local manifestFile=assert(io.open("Locale/Locales.xml","r"))
@@ -1236,6 +1295,9 @@ do
         assert(registered,"locale registers: "..file)
         assert(localeTable["Total Gold"] == true or type(localeTable["Total Gold"]) == "string", "normalized total gold key: "..file)
         assert(localeTable["Total Gold "] == nil, "no legacy trailing-space total gold key: "..file)
+        for _,obsolete in ipairs({"Auction successful:","Outbid","Order Declined:","Order Canceled:"}) do
+            assert(localeTable[obsolete] == nil,"mail key supplied by Blizzard: "..file.." / "..obsolete)
+        end
         assert(not seen[registered],"locale registered once: "..registered)
         seen[registered]=true
         for _,key in ipairs(keys) do
@@ -1252,4 +1314,4 @@ do
         assert(seen[locale],"locale manifest includes "..locale)
     end
 end
-print("PASS: legacy date migration and period backups, connected/all realms, pagination, transactions, calendar rollovers, per-message mail, broker, export, keybind and options")
+print("PASS: legacy date migration and period backups, connected/all realms, pagination, transactions, calendar rollovers, per-message mail and localized GlobalStrings, broker, export, keybind and options")
