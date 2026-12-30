@@ -1,6 +1,6 @@
 # Testing the issue-review branch
 
-Run `lua tests/regressions.lua` from the repository root (or `texlua tests/regressions.lua`). Run `python tests/layout.py` as well to check static XML tab ordering, bounds and header anchors. The regression suite runs the actual addon Lua with simulated WoW APIs, frames, libraries, timers and SavedVariables. It tests arithmetic, migration and event sequences rather than being a substitute for the game.
+Run `lua tests/regressions.lua` from the repository root (or `texlua tests/regressions.lua`). Run `python tests/layout.py` as well to check static XML tab ordering, bounds and header anchors. The regression suite runs the actual addon Lua with simulated WoW APIs, frames, libraries, timers and SavedVariables. It tests arithmetic, migration, event sequences, and localization completeness (all master keys and matching format placeholders), rather than being a substitute for the game.
 
 ## In-game release checklist (Retail, interface 120007)
 

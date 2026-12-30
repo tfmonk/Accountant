@@ -1776,13 +1776,16 @@ do
     flush()
 end
 
--- Every locale loaded by the manifest provides the new Support section.
+-- Every locale loaded by the manifest provides all English master keys.
+-- Existing explicit English fallbacks remain supported; formatting tokens
+-- must be consistent so translated confirmations cannot break formatting.
 do
     local manifestFile=assert(io.open("Locale/Locales.xml","r"))
     local manifest=manifestFile:read("*a")
     manifestFile:close()
     local originalLibStub=LibStub
     local seen={}
+    local locales={}
     local keys={
         "Support",
         "Support instructions",
@@ -1807,6 +1810,7 @@ do
         end
         assert(not seen[registered],"locale registered once: "..registered)
         seen[registered]=true
+        locales[registered]=localeTable
         for _,key in ipairs(keys) do
             local value=localeTable[key]
             if registered=="enUS" then
@@ -1820,5 +1824,21 @@ do
     for _,locale in ipairs({"enUS","deDE","esES","esMX","frFR","itIT","koKR","ptBR","ruRU","zhCN","zhTW"}) do
         assert(seen[locale],"locale manifest includes "..locale)
     end
+    local function placeholders(value)
+        local tokens={}
+        for token in value:gmatch("%%[sdif]") do tokens[#tokens+1]=token end
+        table.sort(tokens)
+        return table.concat(tokens)
+    end
+    for locale, entries in pairs(locales) do
+        for key, english in pairs(locales.enUS) do
+            local value=entries[key]
+            assert(value==true or (type(value)=="string" and value~=""),
+                "missing or empty locale key: "..locale.." / "..key)
+            local source=english==true and key or english
+            local translation=value==true and key or value
+            eq(placeholders(translation),placeholders(source),"format placeholders: "..locale.." / "..key)
+        end
+    end
 end
-print("PASS: legacy date migration and period backups, connected/all realms, pagination, transactions, calendar rollovers, guild repair fallback, early auto-repair, mixed merchant sales and event ordering, delayed Warband transfers, auto-loot and localized loot receipts, per-message mail and localized GlobalStrings, broker, export, keybind and options")
+print("PASS: legacy date migration and period backups, connected/all realms, pagination, transactions, calendar rollovers, guild repair fallback, early auto-repair, mixed merchant sales and event ordering, delayed Warband transfers, auto-loot and localized loot receipts, per-message mail and localized GlobalStrings, broker, export, keybind, options and locale completeness")
