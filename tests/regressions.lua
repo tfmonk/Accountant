@@ -24,7 +24,29 @@ function InRepairMode() return repairMode end
 function RepairAllItems(guildBankRepair) hooks.RepairAllItems(guildBankRepair) end
 function BuyMerchantItem(index, quantity) hooks.BuyMerchantItem(index, quantity) end
 function BuybackItem(index) hooks.BuybackItem(index) end
-function hooksecurefunc(name, callback) hooks[name] = callback end
+function hooksecurefunc(name, callback, tableCallback)
+    if type(name)=="table" then hooks[callback]=tableCallback else hooks[name]=callback end
+end
+local buyback, saleItems = {}, {}
+function GetNumBuybackItems() return #buyback end
+function GetBuybackItemInfo(index)
+    local item=buyback[index]
+    if item then return item.link, 123, item.price, item.count end
+end
+function GetBuybackItemLink(index) return buyback[index] and buyback[index].link end
+C_Container = {
+    GetContainerItemInfo=function(_,slot)
+        local item=saleItems[slot]
+        if item then return {hyperlink=item.link, stackCount=item.count} end
+    end,
+    UseContainerItem=function(bag,slot) hooks.UseContainerItem(bag,slot) end,
+}
+C_MerchantFrame = {SellAllJunkItems=function() hooks.SellAllJunkItems() end}
+C_Item = {GetItemInfo=function(link)
+    for _, item in pairs(saleItems) do
+        if item.link==link then return nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,item.price end
+    end
+end}
 -- Mock the runtime GlobalStrings exposed by Retail, not addon translations.
 AUCTION_SOLD_MAIL_SUBJECT = "Auction successful: %s"
 AUCTION_OUTBID_MAIL_SUBJECT = "Outbid on %s"
@@ -1328,6 +1350,122 @@ do
     eq(expense("REPAIRS"),repairs,"no stale auto-repair expectation")
     eq(player.options.totalcash,money,"auto-repair reclassification preserves balance")
 end
+-- Auto-sell and auto-repair can produce separate wallet events or a single
+-- net event. Only confirmed buyback proceeds may reconstruct a gross receipt.
+do
+    local function amount(mode, dir) return player.data[mode].Total[dir] end
+    local repairs, revenue, merchants=amount("REPAIRS","Out"),amount("MERCH","In"),amount("MERCH","Out")
+    local function open(cost)
+        clock=clock+3
+        buyback, saleItems={},{}
+        quote=cost
+        SC.OnEvent("MERCHANT_SHOW")
+    end
+    local function sell(slot, unit, count)
+        local item={link="Junk "..slot,price=unit,count=count}
+        saleItems[slot]=item
+        C_Container.UseContainerItem(0,slot)
+        buyback[#buyback+1]={link=item.link,price=unit*count,count=count}
+        SC.OnEvent("MERCHANT_UPDATE")
+    end
+    local function close()
+        SC.OnEvent("MERCHANT_CLOSED")
+        flush()
+    end
+    open(1000)
+    RepairAllItems(false)
+    sell(1,100,3)
+    quote=0
+    SC.OnEvent("MERCHANT_UPDATE")
+    change(-700)
+    close()
+    repairs,revenue=repairs+1000,revenue+300
+    eq(amount("REPAIRS","Out"),repairs,"net negative wallet event splits full repair")
+    eq(amount("MERCH","In"),revenue,"net negative event restores confirmed junk revenue")
+    eq(amount("MERCH","Out"),merchants,"net debit removed from Merchants")
+    open(200)
+    RepairAllItems(false)
+    sell(1,150,3)
+    quote=0
+    SC.OnEvent("MERCHANT_UPDATE")
+    change(250)
+    close()
+    repairs,revenue=repairs+200,revenue+450
+    eq(amount("REPAIRS","Out"),repairs,"net positive wallet event splits repair")
+    eq(amount("MERCH","In"),revenue,"net positive event records gross revenue")
+    open(250)
+    RepairAllItems(false)
+    sell(1,250,1)
+    quote=0
+    SC.OnEvent("MERCHANT_UPDATE")
+    change(0)
+    close()
+    repairs,revenue=repairs+250,revenue+250
+    eq(amount("REPAIRS","Out"),repairs,"zero net wallet event retains actual repair")
+    eq(amount("MERCH","In"),revenue,"zero net wallet event retains actual sale")
+    -- Separate sale credit arrives after personal debit but before repair
+    -- confirmation; it must not erase the repair candidate.
+    open(700)
+    RepairAllItems(true)
+    change(-200)
+    sell(1,50,2)
+    change(100)
+    quote=0
+    SC.OnEvent("MERCHANT_UPDATE")
+    close()
+    repairs,revenue=repairs+200,revenue+100
+    eq(amount("REPAIRS","Out"),repairs,"sale credit does not discard partial repair candidate")
+    eq(amount("MERCH","In"),revenue,"separate sale event counted once")
+    eq(amount("MERCH","Out"),merchants,"separate debit correctly reclassified")
+    -- A fully observed sale request also supports a zero-quote early repair.
+    clock=clock+3
+    buyback,saleItems={},{}
+    quote=0
+    RepairAllItems(true)
+    SC.OnEvent("MERCHANT_SHOW")
+    sell(1,100,2)
+    change(-150)
+    close()
+    repairs,revenue=repairs+350,revenue+200
+    eq(amount("REPAIRS","Out"),repairs,"unquoted opening repair with independently confirmed sale")
+    eq(amount("MERCH","In"),revenue,"opening repair restores sale revenue")
+    -- Native Sell All Junk may not expose per-slot requests. A later
+    -- confirmed buyback receipt and exact quote still allow a gross split.
+    open(600)
+    RepairAllItems(false)
+    C_MerchantFrame.SellAllJunkItems()
+    change(-350)
+    buyback={{link="Native junk",price=250,count=1}}
+    quote=0
+    SC.OnEvent("MERCHANT_UPDATE")
+    SC.OnEvent("MERCHANT_UPDATE") -- repeated updates cannot duplicate sales
+    close()
+    repairs,revenue=repairs+600,revenue+250
+    eq(amount("REPAIRS","Out"),repairs,"native bulk sale with confirmation after wallet event")
+    eq(amount("MERCH","In"),revenue,"native sale receipt counted exactly once")
+    -- An unconfirmed sale request is not revenue, even with a repair quote.
+    open(500)
+    RepairAllItems(false)
+    saleItems[1]={link="Failed sale",price=100,count=1}
+    C_Container.UseContainerItem(0,1)
+    change(-500)
+    close()
+    repairs=repairs+500
+    eq(amount("REPAIRS","Out"),repairs,"failed sale does not alter actual repair")
+    eq(amount("MERCH","In"),revenue,"failed sale cannot create revenue")
+    -- Normal buyback and merchant purchase cancel speculative split.
+    open(1000)
+    RepairAllItems(true)
+    sell(1,100,1)
+    BuyMerchantItem(1,1)
+    change(-50)
+    close()
+    merchants=merchants+50
+    eq(amount("MERCH","Out"),merchants,"purchase invalidates mixed-sale repair burst")
+    eq(amount("REPAIRS","Out"),repairs,"ordinary purchase not reclassified as repair")
+    eq(player.options.totalcash,money,"merchant reconciliation preserves wallet")
+    buyback,saleItems={},{}
+end
 -- Mail receipts are classified by the collected message, not the inbox.
 do
     local function income(mode) return player.data[mode].Total.In end
@@ -1508,4 +1646,4 @@ do
         assert(seen[locale],"locale manifest includes "..locale)
     end
 end
-print("PASS: legacy date migration and period backups, connected/all realms, pagination, transactions, calendar rollovers, guild repair fallback, early auto-repair and event ordering, per-message mail and localized GlobalStrings, broker, export, keybind and options")
+print("PASS: legacy date migration and period backups, connected/all realms, pagination, transactions, calendar rollovers, guild repair fallback, early auto-repair, mixed merchant sales and event ordering, per-message mail and localized GlobalStrings, broker, export, keybind and options")

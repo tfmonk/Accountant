@@ -46,6 +46,7 @@ local repairAttempt, repairCandidate, confirmedRepair, repairObservation
 local repairPurchaseUntil, repairClosedAt, repairOpenedAt
 local REPAIR_TIMEOUT = 2
 local REPAIR_OPENING_WINDOW = 0.5
+local vendorBurst
 local lastPeriodDay
 local tmpstr = "";
 
@@ -263,6 +264,97 @@ local function MatchMailCollections(diff)
 	return nil
 end
 
+-- Actual new buyback entries provide sale prices. Unlike a bag item's
+-- theoretical vendor value, they only appear after a successful sale.
+local function BuybackSnapshot()
+	if not GetNumBuybackItems or not GetBuybackItemInfo then return nil end
+	local items = {}
+	for i = 1, GetNumBuybackItems() do
+		local name, icon, price, count = GetBuybackItemInfo(i)
+		if not name or type(price) ~= "number" or price < 0 or type(count) ~= "number" then return nil end
+		local link = GetBuybackItemLink and GetBuybackItemLink(i) or name
+		local key = table.concat({link, tostring(icon), tostring(price), tostring(count)}, "\031")
+		local entry = items[key] or {count = 0, price = price}
+		entry.count = entry.count + 1
+		items[key] = entry
+	end
+	return items
+end
+
+local function GetVendorBurst(newInteraction)
+	local now = GetTime()
+	if vendorBurst and not (newInteraction and vendorBurst.closed) and now <= vendorBurst.expires and vendorBurst.day == date("%Y-%m-%d") then return vendorBurst end
+	vendorBurst = {expires = now + REPAIR_TIMEOUT, day = date("%Y-%m-%d"),
+		snapshot = BuybackSnapshot(), sales = 0, net = 0, raw = {}, generation = 0, requested = 0, requestsKnown = true}
+	return vendorBurst
+end
+
+local function ScheduleVendorBurst(burst)
+	if not burst or not burst.repair or not burst.saleHint then return end
+	burst.generation = burst.generation + 1
+	local generation = burst.generation
+	C_Timer.After(0.5, function()
+		if vendorBurst == burst and burst.generation == generation then
+			SC.ReconcileVendorBurst(burst)
+		end
+	end)
+end
+
+local function ObserveVendorSales()
+	local burst = vendorBurst
+	if not burst or GetTime() > burst.expires or not burst.saleHint or burst.closed then return end
+	local current = BuybackSnapshot()
+	if not current then burst.snapshot = nil; return end
+	if burst.snapshot then
+		for key, entry in pairs(current) do
+			local before = burst.snapshot[key]
+			local added = entry.count - (before and before.count or 0)
+			if added > 0 then burst.sales = burst.sales + added * entry.price end
+		end
+	end
+	burst.snapshot = current
+	ScheduleVendorBurst(burst)
+end
+
+local function OnVendorContainerUse(bag, slot)
+	if not worldActive or not SC.got_name or not SC.data then return end
+	if not (SC.could_repair or (CanMerchantRepair and CanMerchantRepair())) then return end
+	if InRepairMode and InRepairMode() then return end
+	local burst = GetVendorBurst(true)
+	burst.saleHint = true
+	-- A still-present slot can supply a proposed price; it is not revenue
+	-- until independently confirmed by a newly added buyback entry.
+	local item = C_Container.GetContainerItemInfo and C_Container.GetContainerItemInfo(bag, slot)
+	local price = item and item.hyperlink and C_Item and C_Item.GetItemInfo and select(11, C_Item.GetItemInfo(item.hyperlink))
+	if type(price) == "number" and price > 0 and type(item.stackCount) == "number" and item.stackCount > 0 then
+		burst.requested = burst.requested + price * item.stackCount
+	else
+		burst.requestsKnown = false
+	end
+	ObserveVendorSales()
+end
+
+local function OnVendorSellAll()
+	if not worldActive or not SC.got_name or not SC.data then return end
+	if not (SC.could_repair or (CanMerchantRepair and CanMerchantRepair())) then return end
+	local burst = GetVendorBurst(true)
+	burst.saleHint = true
+	-- The native batch does not identify individual requested item prices.
+	-- Only match an independently known repair quote in this case.
+	burst.requestsKnown = false
+	ObserveVendorSales()
+end
+
+local function AddVendorChange(burst, mode, diff)
+	if not SC.data[mode] then mode = "OTHER" end
+	local amounts = burst.raw[mode] or {In = 0, Out = 0}
+	local dir = diff > 0 and "In" or "Out"
+	amounts[dir] = amounts[dir] + math.abs(diff)
+	burst.raw[mode] = amounts
+	burst.net = burst.net + diff
+	ScheduleVendorBurst(burst)
+end
+
 local function ClearRepairTracking()
 	repairAttempt, repairCandidate, confirmedRepair, repairObservation = nil, nil, nil, nil
 end
@@ -306,6 +398,15 @@ local function ReclassifyRepairCandidate()
 		PruneRepairTracking(GetTime())
 		if repairCandidate ~= candidate or candidate.day ~= date("%Y-%m-%d") or not RepairAmountMatches(candidate.amount, candidate.vendorContext) then return end
 		SC.ReclassifyRepair(candidate.amount, candidate.mode)
+		local burst = candidate.burst
+		if burst and burst == vendorBurst and burst.raw[candidate.mode] then
+			local src = burst.raw[candidate.mode]
+			local dst = burst.raw.REPAIRS or {In = 0, Out = 0}
+			local moved = math.min(src.Out, candidate.amount)
+			src.Out = src.Out - moved
+			dst.Out = dst.Out + moved
+			burst.raw.REPAIRS = dst
+		end
 		ClearRepairTracking()
 	end
 	if DeferredRepairMatch(candidate.amount) then
@@ -339,6 +440,7 @@ local function ObserveRepairQuote()
 	if repairAttempt or (InRepairMode and InRepairMode()) or (repairCandidate and repairCandidate.inRepairMode) then
 		local amount = decrease + (confirmedRepair and confirmedRepair.amount or 0)
 		confirmedRepair = {amount = amount, expires = now + REPAIR_TIMEOUT}
+		if vendorBurst and vendorBurst.repair then vendorBurst.repair.confirmed = amount end
 		ReclassifyRepairCandidate()
 	end
 end
@@ -364,6 +466,9 @@ local function OnRepairAll(guildBankRepair)
 	repairPurchaseUntil = nil
 	confirmedRepair = observed and {amount = observed.amount, expires = now + REPAIR_TIMEOUT} or nil
 	repairObservation = nil
+	local burst = GetVendorBurst(early)
+	burst.repair = {quote = quote, guild = guild, opening = opening, confirmed = observed and observed.amount}
+	ScheduleVendorBurst(burst)
 	-- A prior debit may already have been recorded before this post-hook.
 	ReclassifyRepairCandidate()
 end
@@ -372,6 +477,7 @@ local function OnMerchantPurchase()
 	-- A buy/buyback action is not a repair, even if its price equals a
 	-- recent guild repair quote. Secure post-hooks work with vendor addons.
 	ClearRepairTracking()
+	vendorBurst = nil -- a purchase makes sale/repair net attribution ambiguous
 	repairPurchaseUntil = GetTime() + REPAIR_TIMEOUT
 end
 
@@ -1201,6 +1307,12 @@ function SC.RegisterEvents(self)
 	end
 	if type(BuybackItem) == "function" then
 		hooksecurefunc("BuybackItem", OnMerchantPurchase)
+	end
+	if C_Container and type(C_Container.UseContainerItem) == "function" then
+		hooksecurefunc(C_Container, "UseContainerItem", OnVendorContainerUse)
+	end
+	if C_MerchantFrame and type(C_MerchantFrame.SellAllJunkItems) == "function" then
+		hooksecurefunc(C_MerchantFrame, "SellAllJunkItems", OnVendorSellAll)
 	end
 
 end
@@ -2224,6 +2336,7 @@ function SC.OnEvent(event, arg1, arg2)
 		tradeExpected, tradeExpires = nil, nil
 		ClearRepairTracking()
 		repairPurchaseUntil, repairClosedAt, repairOpenedAt = nil, nil, nil
+		vendorBurst = nil
 		-- Retain the last reliable balance, not a transient zero on logout.
 		-- save the current tab for next login
 		Accountant_SaveData[Accountant.player]["options"]["current_tab"] =
@@ -2245,15 +2358,19 @@ function SC.OnEvent(event, arg1, arg2)
 			repairAttempt.early = nil
 		end
 		repairPurchaseUntil, repairClosedAt, repairOpenedAt = nil, nil, now
+		if vendorBurst and (vendorBurst.closed or now > vendorBurst.expires) then vendorBurst = nil end
+		if SC.could_repair then GetVendorBurst() end
 		SC.repair_cost = SC.could_repair and (tonumber((GetRepairAllCost())) or 0) or 0
 	elseif event == "MERCHANT_CLOSED" then
 		-- GetRepairAllCost is not reliable once the vendor is closed.
 		SC.could_repair = false
 		repairClosedAt = GetTime()
+		if vendorBurst then vendorBurst.closed = true; ScheduleVendorBurst(vendorBurst) end
 		repairPurchaseUntil = nil
 		if SC.mode == "MERCH" then SC.mode = "" end
 	elseif event == "MERCHANT_UPDATE" or event == "UPDATE_INVENTORY_DURABILITY" then
 		ObserveRepairQuote()
+		if event == "MERCHANT_UPDATE" then ObserveVendorSales() end
 	elseif event == "TAXIMAP_OPENED" then
 		SC.mode = "TAXI";
 	elseif event == "TAXIMAP_CLOSED" then
@@ -2362,7 +2479,7 @@ function SC.OnEvent(event, arg1, arg2)
 	elseif event == "PLAYERBANKSLOTS_CHANGED" or event == "ACCOUNT_MONEY" then
 		if SC.bankopened then SC.ScheduleBankMoney() else SC.ScheduleRefresh() end
 	elseif event == "PLAYER_MONEY" then
-		if SC.bankopened then SC.ScheduleBankMoney() else SC.UpdateLog() end
+		if SC.bankopened then SC.ScheduleBankMoney() else SC.UpdateLog(nil, nil, nil, true) end
 	end
 	if SC.verbose and SC.mode ~= oldmode then
         SC.Print("Accountant mode changed to '"..SC.mode.."'");
@@ -2797,7 +2914,56 @@ local function RecordMoneyChange(record, mode, diff)
 	if SC.verbose then SC.Print("Money change "..SC.NiceCash(diff, true, true).." ("..mode..")") end
 end
 
-function SC.UpdateLog(explicitMode, recordedDelta, observedCash)
+-- If a wallet event nets several merchant sales against a repair, recover
+-- the gross amounts only when actual buyback receipts independently confirm
+-- sale proceeds and the repair evidence supports the remaining debit.
+function SC.ReconcileVendorBurst(burst)
+	if not worldActive or not SC.data or burst.day ~= date("%Y-%m-%d") or GetTime() > burst.expires then return end
+	if not burst.repair or burst.sales <= 0 or not burst.observedMoney then return end
+	local sales = burst.sales
+	local repair = sales - burst.net
+	if repair <= 0 then return end
+	local expected = burst.repair
+	local limit = expected.confirmed or expected.quote
+	local complete = burst.requestsKnown and burst.requested > 0 and burst.requested == sales
+	local known = (expected.quote > 0 and repair == expected.quote) or
+		(expected.confirmed and repair == expected.confirmed) or
+		(expected.guild and complete and limit and limit > 0 and repair <= limit)
+	-- If the opening quote already vanished or guild funds covered part of
+	-- the bill, don't infer a repair from a partially observed buyback list.
+	-- A quote-less opening repair can be split if every requested sale
+	-- price is independently confirmed by the buyback changes.
+	if not known and not (expected.opening and expected.quote == 0 and complete) then return end
+	local alreadyIn, alreadyRepair = 0, 0
+	for mode, totals in pairs(burst.raw) do
+		alreadyIn = alreadyIn + totals.In
+		if mode == "REPAIRS" then alreadyRepair = alreadyRepair + totals.Out end
+	end
+	if alreadyIn > sales or alreadyRepair > repair then return end
+	if alreadyIn == sales and alreadyRepair == repair then return end
+	local record = Accountant_SaveData[SC.player]
+	-- Validate all periods before moving any totals (e.g. data cleared).
+	for mode, totals in pairs(burst.raw) do
+		for _, period in ipairs(SC.log_modes) do
+			local value = SC.data[mode][period]
+			if value.In < totals.In or value.Out < totals.Out then return end
+		end
+	end
+	for mode, totals in pairs(burst.raw) do
+		for _, period in ipairs(SC.log_modes) do
+			local value = SC.data[mode][period]
+			value.In, value.Out = value.In - totals.In, value.Out - totals.Out
+			record.data[mode][period].In, record.data[mode][period].Out = value.In, value.Out
+		end
+	end
+	RecordMoneyChange(record, "MERCH", sales)
+	RecordMoneyChange(record, "REPAIRS", -repair)
+	vendorBurst = nil
+	ClearRepairTracking()
+	SC.ScheduleRefresh()
+end
+
+function SC.UpdateLog(explicitMode, recordedDelta, observedCash, moneyEvent)
 	if not SC.data or (not worldActive and observedCash == nil) then return end
 	SC.RollPeriods()
 	SC.current_money = observedCash or GetMoney()
@@ -2806,18 +2972,30 @@ function SC.UpdateLog(explicitMode, recordedDelta, observedCash)
 	local diff = SC.current_money - SC.last_money
 	SC.last_money = SC.current_money
 	if recordedDelta ~= nil then diff = recordedDelta end
-	if diff == 0 then return end
+	if diff == 0 then
+		if moneyEvent and vendorBurst and vendorBurst.saleHint and vendorBurst.repair then
+			vendorBurst.observedMoney = true
+			ObserveVendorSales()
+			ScheduleVendorBurst(vendorBurst)
+		end
+		return
+	end
 
 	local mode = explicitMode or SC.mode
-	local mailMatches
+	local mailMatches, burst
 	if not explicitMode then
 		local now = GetTime()
 		PruneRepairTracking(now)
 		-- Before our MERCHANT_SHOW fires, the merchant API can already
 		-- report a repair vendor. This is essential for auto-repair addons.
-		local vendorContext = diff < 0 and (SC.could_repair or
+		local vendorContext = (SC.could_repair or
 			(CanMerchantRepair and CanMerchantRepair()) or
 			(repairAttempt and repairClosedAt and now - repairClosedAt <= REPAIR_TIMEOUT))
+		if vendorContext then
+			burst = GetVendorBurst()
+			if burst.saleHint then ObserveVendorSales() end
+			if diff > 0 and burst.saleHint and not tradeExpected then mode = "MERCH" end
+		end
 		local matchesRepair = diff < 0 and RepairAmountMatches(-diff, vendorContext)
 		if matchesRepair and not DeferredRepairMatch(-diff) then
 			mode = "REPAIRS"
@@ -2835,9 +3013,9 @@ function SC.UpdateLog(explicitMode, recordedDelta, observedCash)
 				repairCandidate = {
 					amount = -diff, mode = SC.data[mode] and mode or "OTHER",
 					expires = now + REPAIR_TIMEOUT, day = lastPeriodDay, observedAt = now,
-					inRepairMode = InRepairMode and InRepairMode(), vendorContext = vendorContext,
+					inRepairMode = InRepairMode and InRepairMode(), vendorContext = vendorContext, burst = burst,
 				}
-			elseif diff ~= 0 and not (repairCandidate and repairCandidate.scheduled) then
+			elseif diff < 0 and not (repairCandidate and repairCandidate.scheduled) then
 				repairCandidate = nil
 			end
 		end
@@ -2845,11 +3023,18 @@ function SC.UpdateLog(explicitMode, recordedDelta, observedCash)
 	end
 	local record = Accountant_SaveData[SC.player]
 	if mailMatches then
+		if burst then vendorBurst = nil end
 		for _, entry in ipairs(mailMatches) do
 			RecordMoneyChange(record, entry.mode, entry.amount)
 		end
 	else
 		RecordMoneyChange(record, mode, diff)
+		if burst and (mode == "MERCH" or mode == "REPAIRS" or mode == "" or mode == "OTHER") then
+			burst.observedMoney = burst.observedMoney or moneyEvent
+			AddVendorChange(burst, mode, diff)
+		elseif burst then
+			vendorBurst = nil -- other transaction context in the same window
+		end
 	end
 	if not explicitMode then ReclassifyRepairCandidate() end
 	SC.ScheduleRefresh()
