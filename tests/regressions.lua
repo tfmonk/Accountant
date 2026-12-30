@@ -1831,6 +1831,9 @@ do
         return table.concat(tokens)
     end
     for locale, entries in pairs(locales) do
+        for key in pairs(entries) do
+            assert(locales.enUS[key] ~= nil, "obsolete locale key: "..locale.." / "..key)
+        end
         for key, english in pairs(locales.enUS) do
             local value=entries[key]
             assert(value==true or (type(value)=="string" and value~=""),

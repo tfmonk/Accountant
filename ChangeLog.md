@@ -59,7 +59,7 @@
 
 - Record normal gold changes immediately and coalesce window/broker refreshes instead of repeatedly rebuilding the UI for bursts of events. Avoid unnecessary period scans and aggregate calculations while retaining accurate individual changes. (#55)
 - Removed the ledger from Blizzard's managed panel system and cleaned up unintended global variables to reduce the risk of UI taint and blocked actions, including reported boss-kill errors. This is a mitigation requiring live-client verification. (#52)
-- Fixed Spanish (esES) locale registration and filename casing. Added 385 missing translations across all ten non-English locales for the new reporting, settings, confirmation messages and character search features. Every locale now defines all English master keys; existing explicit English fallbacks are retained. Added automated locale completeness and format placeholder checks. (#71) (#54)
+- Fixed Spanish (esES) locale registration and filename casing. Added 385 missing translations across all ten non-English locales for the new reporting, settings, confirmation messages and character search features. Every locale now defines exactly the English master keys, with the obsolete Spanish character removal key deleted; existing explicit English fallbacks are retained. Added automated locale completeness, obsolete key and format placeholder checks. (#71) (#54)
 - Updated README with reporting, search, settings, export, migration and balance behavior. Added automated mocked-Lua regression tests and static XML layout tests, plus an in-game release checklist.
 - Bumped the add-on version to 12.0.0 and updated the Retail TOC interface version to 120107 (WoW 12.1.7).
 

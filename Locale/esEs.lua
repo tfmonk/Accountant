@@ -7,7 +7,6 @@ L["%sRight-Click%s to open the config window"] = "%sRight-Click%s para abrir la 
 L["Accountant"] = "Accountant"
 L["Open Accountant settings"] = "Abrir la configuración de Accountant"
 L["Accountant allows you to track where your gold is going."] = "Accountant te permite realizar un seguimiento de dónde va tu oro."
-L["Accountant Toon Remove"] = "Eliminador de personajes"
 L["Accountant: Can not merge a character to itself!!"] = "Accountant: No puedes combinar un personaje consigo mismo"
 L["Accountant: Change to week day "] = "Accountant: Cambio de dia de la semana"
 L["Accountant: Clear data complete"] = "Accountant: Borrado de datos completo"
