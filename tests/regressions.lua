@@ -1680,6 +1680,102 @@ do
     SC.OnEvent("MAIL_CLOSED")
     flush()
 end
+-- Auto-loot, group loot and wallet/chat ordering: receipts are evidence,
+-- not additional income, and only the player's share may be counted.
+do
+    local player=Accountant_SaveData[SC.player]
+    local function income(mode) return player.data[mode].Session.In end
+    local slots=1
+    GetNumLootItems=function() return slots end
+    GetLootSlotType=function() return 2 end
+    YOU_LOOT_MONEY="You loot %s"
+    LOOT_MONEY_SPLIT="Your share of the loot is %s."
+    YOU_LOOT_MONEY_GUILD="You loot %s (%s deposited to guild bank)"
+    LOOT_MONEY_SPLIT_GUILD="Your share of the loot is %s. (%s deposited to guild bank)"
+    local units={"Gold","Silver","Copper"}
+    GetCoinText=function(amount,separator)
+        local values={math.floor(amount/10000),math.floor(amount/100)%100,amount%100}
+        local parts={}
+        for i,n in ipairs(values) do if n>0 then parts[#parts+1]=n.." "..units[i] end end
+        return table.concat(parts,separator or ", ")
+    end
+    SC.OnEvent("LOOT_CLOSED")
+    local loot,unknown=income("LOOT"),income("OTHER")
+    SC.OnEvent("LOOT_READY",true)
+    change(12345)
+    SC.OnEvent("LOOT_OPENED",true)
+    SC.OnEvent("LOOT_CLOSED")
+    SC.OnEvent("CHAT_MSG_MONEY","You loot 1 Gold, 23 Silver, 45 Copper")
+    eq(income("LOOT"),loot+12345,"loot-ready event before auto-loot wallet update")
+    eq(income("OTHER"),unknown,"auto-loot avoids Unknown")
+    loot=income("LOOT")
+    SC.OnEvent("LOOT_READY",true)
+    SC.OnEvent("LOOT_CLOSED")
+    change(456)
+    eq(income("LOOT"),loot+456,"coin-bearing loot window closes before wallet")
+    SC.OnEvent("CHAT_MSG_MONEY","You loot 4 Silver, 56 Copper")
+    loot=income("LOOT")
+    -- Chat confirmation comes first, without any loot window.
+    SC.OnEvent("CHAT_MSG_MONEY","Your share of the loot is 2 Silver.")
+    eq(income("LOOT"),loot,"chat alone cannot create gold")
+    change(200)
+    eq(income("LOOT"),loot+200,"group receipt before wallet")
+    loot=income("LOOT")
+    -- Wallet update arrives before the localized chat confirmation.
+    change(321)
+    eq(income("OTHER"),unknown+321,"unclassified wallet increase recorded once")
+    SC.OnEvent("CHAT_MSG_MONEY","You loot 3 Silver, 21 Copper (5 Gold deposited to guild bank)")
+    eq(income("OTHER"),unknown,"late guild loot receipt moves exact Unknown income")
+    eq(income("LOOT"),loot+321,"only personal loot counted")
+    loot=income("LOOT")
+    -- Several chat messages may describe a single coalesced wallet event.
+    SC.OnEvent("CHAT_MSG_MONEY","You loot 11 Copper")
+    SC.OnEvent("CHAT_MSG_MONEY","You loot 22 Copper")
+    change(33)
+    eq(income("LOOT"),loot+33,"coalesced wallet credit, chat first")
+    loot=income("LOOT")
+    change(55)
+    SC.OnEvent("CHAT_MSG_MONEY","You loot 25 Copper")
+    SC.OnEvent("CHAT_MSG_MONEY","You loot 30 Copper")
+    eq(income("LOOT"),loot+55,"coalesced wallet credit, chat last")
+    eq(income("OTHER"),unknown,"coalesced receipt does not double count")
+    loot=income("LOOT")
+    -- Use a positional template and fully localized denomination labels.
+    YOU_LOOT_MONEY_GUILD="%2$s wurden eingezahlt; erhalten: %1$s."
+    units={"Gold","Silber","Kupfer"}
+    SC.OnEvent("CHAT_MSG_MONEY","7 Gold wurden eingezahlt; erhalten: 1 Silber, 9 Kupfer.")
+    change(109)
+    eq(income("LOOT"),loot+109,"localized positional guild receipt identifies personal share")
+    loot=income("LOOT")
+    -- Another player's message is not the player's loot.
+    SC.OnEvent("CHAT_MSG_MONEY","Someone else loots 90 Kupfer")
+    change(90)
+    eq(income("OTHER"),unknown+90,"other player's loot is ignored")
+    eq(income("LOOT"),loot,"other player's receipt cannot classify wallet")
+    unknown=income("OTHER")
+    -- An item-only window and an expired receipt do not make unrelated
+    -- gold look like loot; a protected chat payload is ignored.
+    slots=0
+    SC.OnEvent("LOOT_READY",true)
+    SC.OnEvent("LOOT_CLOSED")
+    change(13)
+    eq(income("OTHER"),unknown+13,"item-only loot does not leave stale category")
+    unknown=income("OTHER")
+    YOU_LOOT_MONEY="Erhalten: %s."
+    SC.OnEvent("CHAT_MSG_MONEY","Erhalten: 14 Kupfer.")
+    clock=clock+3
+    change(14)
+    eq(income("OTHER"),unknown+14,"expired loot receipt cannot classify later income")
+    unknown=income("OTHER")
+    issecretvalue=function(value) return value=="protected" end
+    SC.OnEvent("CHAT_MSG_MONEY","protected")
+    issecretvalue=nil
+    eq(income("OTHER"),unknown,"protected chat payload safely ignored")
+    eq(income("LOOT"),loot,"no extra loot created")
+    assert(AccountantFrame.events.LOOT_READY and AccountantFrame.events.CHAT_MSG_MONEY,"loot evidence events registered")
+    flush()
+end
+
 -- Every locale loaded by the manifest provides the new Support section.
 do
     local manifestFile=assert(io.open("Locale/Locales.xml","r"))
@@ -1725,4 +1821,4 @@ do
         assert(seen[locale],"locale manifest includes "..locale)
     end
 end
-print("PASS: legacy date migration and period backups, connected/all realms, pagination, transactions, calendar rollovers, guild repair fallback, early auto-repair, mixed merchant sales and event ordering, delayed Warband transfers, per-message mail and localized GlobalStrings, broker, export, keybind and options")
+print("PASS: legacy date migration and period backups, connected/all realms, pagination, transactions, calendar rollovers, guild repair fallback, early auto-repair, mixed merchant sales and event ordering, delayed Warband transfers, auto-loot and localized loot receipts, per-message mail and localized GlobalStrings, broker, export, keybind and options")

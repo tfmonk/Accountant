@@ -44,6 +44,10 @@ local worldActive = false
 local tradeExpected, tradeExpires
 local mailOpen, pendingMail = false, {}
 local MAIL_COLLECTION_TIMEOUT = 5
+local lootOpen, lootSawCoins, lootReceived = false, false, false
+local lootGraceUntil
+local pendingLoot, recentLootMoney = {}, {}
+local LOOT_CONFIRM_TIMEOUT = 2
 local repairAttempt, repairCandidate, confirmedRepair, repairObservation
 local repairPurchaseUntil, repairClosedAt, repairOpenedAt
 local REPAIR_TIMEOUT = 2
@@ -183,6 +187,113 @@ local function MailSubjectMatches(subject, template)
 	if not literal then return false end
 	pattern[#pattern + 1] = "$"
 	return subject:match(table.concat(pattern)) ~= nil
+end
+
+-- CHAT_MSG_MONEY includes other players' receipts too. Match only the
+-- client's own loot templates and the localized representation of actual coin.
+local function LootAmountText(message, template)
+	if type(template) ~= "string" or template == "" then return nil end
+	local pattern, positions, nextPosition, literal, i = {"^"}, {}, 1, false, 1
+	while i <= #template do
+		local char = template:sub(i, i)
+		if char == "%" then
+			local token = template:sub(i):match("^%%(%d+%$s)") or template:sub(i):match("^%%([s%%])")
+			if not token then return nil end
+			if token == "%" then
+				pattern[#pattern + 1] = "%%"
+				literal = true
+			else
+				positions[#positions + 1] = tonumber(token:match("^(%d+)%$")) or nextPosition
+				nextPosition = nextPosition + 1
+				pattern[#pattern + 1] = "(.+)"
+			end
+			i = i + #token + 1
+		else
+			if ("^$()%.[]*+-?"):find(char, 1, true) then char = "%" .. char end
+			pattern[#pattern + 1] = char
+			if char:find("%S") then literal = true end
+			i = i + 1
+		end
+	end
+	if not literal or #positions == 0 then return nil end
+	pattern[#pattern + 1] = "$"
+	local captures = {message:match(table.concat(pattern))}
+	for n, position in ipairs(positions) do
+		if position == 1 then return captures[n] end
+	end
+end
+
+local function NormalizeLootCoinText(text)
+	text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+	text = text:gsub(" ", " "):gsub(" ", " ")
+	-- Accept thousands grouping and the optional comma between denominations;
+	-- the result must still match GetCoinText for the candidate copper amount.
+	local changed
+	repeat
+		text, changed = text:gsub("(%d)[,%. ](%d%d%d)", "%1%2")
+	until changed == 0
+	return text:gsub(",", ""):gsub("%s+", " "):match("^%s*(.-)%s*$")
+end
+
+local function LootCoinAmount(text)
+	if not GetCoinText then return nil end
+	text = NormalizeLootCoinText(text)
+	local numbers = {}
+	for digits in text:gmatch("%d+") do numbers[#numbers + 1] = tonumber(digits) end
+	if #numbers < 1 or #numbers > 3 then return nil end
+	-- Coin text omits zero denominations. Try the seven nonempty subsets,
+	-- validating the localized currency names/order rather than guessing them.
+	local factors = {10000, 100, 1}
+	for mask = 1, 7 do
+		local amount, n, valid = 0, 0, true
+		for i, factor in ipairs(factors) do
+			if math.floor(mask / 2^(i-1)) % 2 == 1 then
+				n = n + 1
+				local value = numbers[n]
+				if not value or value <= 0 or (factor ~= 10000 and value >= 100) then valid = false; break end
+				amount = amount + value * factor
+			end
+		end
+		if valid and n == #numbers and amount > 0 and amount < 2^53
+			and NormalizeLootCoinText(GetCoinText(amount, " ")) == text then return amount end
+	end
+end
+
+local function LootReceiptAmount(message)
+	-- Some combat chat payloads may be secret on modern Retail clients.
+	if (issecretvalue and issecretvalue(message)) or type(message) ~= "string" then return nil end
+	for _, key in ipairs({"YOU_LOOT_MONEY_GUILD", "LOOT_MONEY_SPLIT_GUILD", "YOU_LOOT_MONEY", "LOOT_MONEY_SPLIT"}) do
+		local text = LootAmountText(message, _G[key])
+		local amount = text and LootCoinAmount(text)
+		if amount then return amount end
+	end
+end
+
+local function ObserveLootSlots()
+	if not GetNumLootItems or not GetLootSlotType then return end
+	local moneyType = Enum and Enum.LootSlotType and Enum.LootSlotType.Money or 2
+	for i = 1, GetNumLootItems() do
+		if GetLootSlotType(i) == moneyType then lootSawCoins = true; return end
+	end
+end
+
+local function PruneLootMoney(now)
+	for _, queue in ipairs({pendingLoot, recentLootMoney}) do
+		while queue[1] and queue[1].expires < now do table.remove(queue, 1) end
+	end
+end
+
+local function MatchLootReceipts(amount)
+	PruneLootMoney(GetTime())
+	local total = 0
+	for i, entry in ipairs(pendingLoot) do
+		total = total + entry.amount
+		if total == amount then
+			for _ = 1, i do table.remove(pendingLoot, 1) end
+			return true
+		elseif total > amount then break end
+	end
+	return false
 end
 
 local mailSubjectFormats = {
@@ -484,6 +595,7 @@ local function OnMerchantPurchase()
 end
 
 function SC.ClearData()
+	pendingLoot, recentLootMoney = {}, {}
 --
 -- Clear all data all modes
 --
@@ -1235,7 +1347,9 @@ function SC.RegisterEvents(self)
 	self:RegisterEvent("QUEST_COMPLETE");
 	self:RegisterEvent("QUEST_FINISHED");
 
+	self:RegisterEvent("LOOT_READY");
 	self:RegisterEvent("LOOT_OPENED");
+	self:RegisterEvent("CHAT_MSG_MONEY");
 	self:RegisterEvent("LOOT_CLOSED");
 
 	self:RegisterEvent("TAXIMAP_OPENED");
@@ -1756,6 +1870,7 @@ function SC.RollPeriods(force, resetSession)
 end
 
 function SC.WeekStartReset()
+	pendingLoot, recentLootMoney = {}, {}
 	for _, record in pairs(Accountant_SaveData) do
 		if IsCharacter(record) then
 			for key in pairs(SC.data) do
@@ -2335,6 +2450,8 @@ function SC.OnEvent(event, arg1, arg2)
 		SC.bankopened, SC.could_repair = false, false
 		SC.mode = ""
 		mailOpen, pendingMail = false, {}
+		lootOpen, lootSawCoins, lootReceived, lootGraceUntil = false, false, false, nil
+		pendingLoot, recentLootMoney = {}, {}
 		tradeExpected, tradeExpires = nil, nil
 		ClearRepairTracking()
 		repairPurchaseUntil, repairClosedAt, repairOpenedAt = nil, nil, nil
@@ -2378,11 +2495,19 @@ function SC.OnEvent(event, arg1, arg2)
 	elseif event == "TAXIMAP_CLOSED" then
 		-- Commented out due to taximap closing before money transaction
 		-- SC.mode = "";
-	elseif event == "LOOT_OPENED" then
-		SC.mode = "LOOT";
+	elseif event == "LOOT_READY" or event == "LOOT_OPENED" then
+		if not lootOpen then lootSawCoins, lootReceived = false, false end
+		lootOpen, lootGraceUntil = true, nil
+		ObserveLootSlots()
+		SC.mode = "LOOT"
 	elseif event == "LOOT_CLOSED" then
-		-- Commented out due to loot window closing before money transaction
-		-- SC.mode = "";
+		-- Auto-loot may close before PLAYER_MONEY. Retain a brief fallback
+		-- only if the open loot contained actual coins not yet observed.
+		if lootOpen and lootSawCoins and not lootReceived then lootGraceUntil = GetTime() + 0.5 end
+		lootOpen = false
+		if SC.mode == "LOOT" then SC.mode = "" end
+	elseif event == "CHAT_MSG_MONEY" then
+		SC.ObserveLootReceipt(arg1)
 	elseif event == "TRADE_SHOW" then
 		SC.mode = "TRADE"
 		tradeExpected, tradeExpires = nil, nil
@@ -2969,6 +3094,38 @@ local function RecordMoneyChange(record, mode, diff)
 	if SC.verbose then SC.Print("Money change "..SC.NiceCash(diff, true, true).." ("..mode..")") end
 end
 
+-- Move only a recent, exact wallet increase, never add chat money to the
+-- wallet independently. This handles chat arriving after PLAYER_MONEY.
+function SC.ObserveLootReceipt(message)
+	local amount = LootReceiptAmount(message)
+	if not amount or SC.bankopened or bankClosing then return end
+	local now = GetTime()
+	PruneLootMoney(now)
+	pendingLoot[#pendingLoot + 1] = {amount = amount, expires = now + LOOT_CONFIRM_TIMEOUT}
+	for i, entry in ipairs(recentLootMoney) do
+		if entry.day == date("%Y-%m-%d") and entry.data == SC.data then
+			if MatchLootReceipts(entry.amount) then
+				table.remove(recentLootMoney, i)
+				if entry.mode == "OTHER" then
+					local record = Accountant_SaveData[SC.player]
+					for _, period in ipairs(SC.log_modes) do
+						if SC.data.OTHER[period].In < entry.amount then return end
+					end
+					for _, period in ipairs(SC.log_modes) do
+						local other = SC.data.OTHER[period]
+						other.In = other.In - entry.amount
+						record.data.OTHER[period].In = other.In
+					end
+					RecordMoneyChange(record, "LOOT", entry.amount)
+					vendorBurst = nil -- an unrelated loot gain invalidates a mixed vendor journal
+					SC.ScheduleRefresh()
+				end
+				return
+			end
+		end
+	end
+end
+
 -- If a wallet event nets several merchant sales against a repair, recover
 -- the gross amounts only when actual buyback receipts independently confirm
 -- sale proceeds and the repair evidence supports the remaining debit.
@@ -3037,7 +3194,7 @@ function SC.UpdateLog(explicitMode, recordedDelta, observedCash, moneyEvent)
 	end
 
 	local mode = explicitMode or SC.mode
-	local mailMatches, burst
+	local mailMatches, burst, lootMatched
 	if not explicitMode then
 		local now = GetTime()
 		PruneRepairTracking(now)
@@ -3061,6 +3218,12 @@ function SC.UpdateLog(explicitMode, recordedDelta, observedCash, moneyEvent)
 			ClearRepairTracking()
 		else
 			mailMatches = MatchMailCollections(diff)
+			if diff > 0 and moneyEvent and not mailMatches
+				and (mode == "" or mode == "OTHER" or mode == "LOOT") then
+				lootMatched = MatchLootReceipts(diff)
+				if lootMatched or (mode == "" and lootGraceUntil and now <= lootGraceUntil) then mode = "LOOT" end
+				if mode == "LOOT" then lootReceived, lootGraceUntil = true, nil end
+			end
 			-- Retain a recent merchant debit even before a RepairAllItems
 			-- post-hook runs. Only explicit repair/quote evidence can move it.
 			if diff < 0 and (repairAttempt or vendorContext) and
@@ -3084,6 +3247,15 @@ function SC.UpdateLog(explicitMode, recordedDelta, observedCash, moneyEvent)
 		end
 	else
 		RecordMoneyChange(record, mode, diff)
+		if moneyEvent and not explicitMode and diff > 0 and not lootMatched
+			and (mode == "LOOT" or not SC.data[mode] or mode == "OTHER") then
+			local now = GetTime()
+			PruneLootMoney(now)
+			recentLootMoney[#recentLootMoney + 1] = {
+				amount = diff, mode = mode == "LOOT" and "LOOT" or "OTHER",
+				expires = now + LOOT_CONFIRM_TIMEOUT, day = lastPeriodDay, data = SC.data,
+			}
+		end
 		if burst and (mode == "MERCH" or mode == "REPAIRS" or mode == "" or mode == "OTHER") then
 			burst.observedMoney = burst.observedMoney or moneyEvent
 			AddVendorChange(burst, mode, diff)
