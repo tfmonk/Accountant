@@ -65,7 +65,7 @@ Please help localize Accountant by submitting a translation here [Localization P
 ## Donations
 It's not necessary, but if you feel like supporting the development I'll gladly accept any amount.
 
-[Support development on GitHub Sponsors](https://github.com/sponsors/tfmonk)
+[![Sponsor on GitHub](https://img.shields.io/badge/Sponsor%20on%20GitHub-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/tfmonk)
 
 [![Donate on PayPal](https://www.paypalobjects.com/en_US/i/btn/btn_donateCC_LG.gif)](https://paypal.me/evilmouse102)
 
