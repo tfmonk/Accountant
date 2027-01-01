@@ -3,45 +3,86 @@
 -->
 <Ui xmlns="http://www.blizzard.com/wow/ui/"
 	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.blizzard.com/wow/ui/..\FrameXML\UI.xsd">
-	<!-- Item Row Template -->
-	<Button name="AccountantTabTemplate" inherits="PanelTabButtonTemplate" virtual="true">
+	<!-- Independent, fixed-width tabs. PanelTabButtonTemplate can re-anchor
+	     sibling tabs and resize them to fit their labels in modern clients. -->
+	<Button name="AccountantTabTemplate" inherits="BackdropTemplate" virtual="true">
+		<Size x="68" y="28"/>
+		<Layers>
+			<Layer level="ARTWORK">
+				<FontString parentKey="Label" inherits="GameFontNormalSmall" justifyH="CENTER" justifyV="MIDDLE" wordwrap="true">
+					<Anchors>
+						<Anchor point="TOPLEFT" x="4" y="-2"/>
+						<Anchor point="BOTTOMRIGHT" x="-4" y="2"/>
+					</Anchors>
+				</FontString>
+			</Layer>
+		</Layers>
 		<Scripts>
 			<OnClick>Accountant.Tab_OnClick(self);</OnClick>
+			<OnEnter>
+				GameTooltip:SetOwner(self, "ANCHOR_TOP");
+				GameTooltip:SetText(self.Label:GetText());
+				GameTooltip:Show();
+			</OnEnter>
+			<OnLeave>GameTooltip:Hide();</OnLeave>
 		</Scripts>
+		<HighlightTexture file="Interface\Buttons\UI-Common-MouseHilight" alphaMode="ADD"/>
 	</Button>
+
+	<!-- Explicit numeric inputs keep the coin labels independent of the
+	     editable value and avoid MoneyInputFrameTemplate's internal widths. -->
+	<EditBox name="AccountantCacheInputTemplate" inherits="InputBoxTemplate" virtual="true" numeric="true" autoFocus="false">
+		<Layers>
+			<Layer level="OVERLAY">
+				<FontString parentKey="Denomination" inherits="GameFontHighlightSmall" justifyH="CENTER" justifyV="MIDDLE">
+					<Size x="12" y="14"/>
+					<Anchors><Anchor point="RIGHT" x="-4" y="0"/></Anchors>
+				</FontString>
+			</Layer>
+		</Layers>
+		<Scripts>
+			<OnLoad inherit="append">
+				self:SetTextInsets(4, 20, 0, 0);
+				self:SetJustifyH("RIGHT");
+			</OnLoad>
+			<OnEnterPressed>self:ClearFocus();</OnEnterPressed>
+			<OnEscapePressed>self:ClearFocus();</OnEscapePressed>
+			<OnTabPressed>Accountant.CacheFocusNext(self);</OnTabPressed>
+		</Scripts>
+	</EditBox>
 
 	<FontString name="AccountantTextTemplate" inherits="GameFontHighlightSmall" virtual="true">
 		<Size>
-			<AbsDimension x="100" y="10" />
+			<AbsDimension x="120" y="10" />
 		</Size>
 	</FontString>
 	<FontString name="AccountantValueTemplate" inherits="GameFontHighlightSmall" virtual="true">
 		<Size>
-			<AbsDimension x="150" y="10" />
+			<AbsDimension x="180" y="10" />
 		</Size>
 	</FontString>
 
 	<Frame name="AccountantRowTemplate" virtual="true">
 		<Size>
-			<AbsDimension x="400" y="19" />
+			<AbsDimension x="488" y="19" />
 		</Size>
 		<Layers>
 			<Layer level="BACKGROUND">
-				<FontString name="$parentTitle" inherits="GameFontNormal" justifyH="LEFT">
+				<FontString name="$parentTitle" inherits="GameFontNormal" justifyH="LEFT" wordwrap="false">
 					<Size>
-						<AbsDimension x="100" y="14" />
+						<AbsDimension x="140" y="14" />
 					</Size>
 					<Anchors>
 						<Anchor point="TOPLEFT" relativePoint="TOPLEFT">
 							<Offset>
-								<AbsDimension x="5" y="-2" />
+								<AbsDimension x="5" y="-3" />
 							</Offset>
 						</Anchor>
 					</Anchors>
 				</FontString>
 				<FontString name="$parentIn" inherits="GameFontHighlightSmall">
 					<Size>
-						<AbsDimension x="150" y="14" />
+						<AbsDimension x="174" y="14" />
 					</Size>
 					<Anchors>
 						<Anchor point="LEFT" relativeTo="$parentTitle" relativePoint="RIGHT">
@@ -53,7 +94,7 @@
 				</FontString>
 				<FontString name="$parentOut" inherits="GameFontHighlightSmall">
 					<Size>
-						<AbsDimension x="150" y="14" />
+						<AbsDimension x="174" y="14" />
 					</Size>
 					<Anchors>
 						<Anchor point="LEFT" relativeTo="$parentIn" relativePoint="RIGHT">
@@ -63,26 +104,51 @@
 						</Anchor>
 					</Anchors>
 				</FontString>
-				<Texture file="Interface\AuctionFrame\UI-DialogBox-Border">
-					<Size>
-						<AbsDimension x="480" y="19" />
-					</Size>
+				<!-- Faint grid lines anchored to the text column edges.
+				     Vertical rules span the one-unit inter-row gap. -->
+				<Texture parentKey="RowDivider">
+					<Size y="1"/>
 					<Anchors>
-						<Anchor point="TOPLEFT" relativePoint="TOPLEFT">
-							<Offset>
-								<AbsDimension x="0" y="0" />
-							</Offset>
-						</Anchor>
+						<Anchor point="LEFT" relativePoint="TOPLEFT" x="1" y="0"/>
+						<Anchor point="RIGHT" relativePoint="TOPRIGHT" x="9" y="0"/>
 					</Anchors>
+					<Color r="1" g="1" b="1" a="0.13"/>
+				</Texture>
+				<Texture parentKey="SourceDivider">
+					<Size x="1"/>
+					<Anchors>
+						<Anchor point="TOP" relativeTo="$parentTitle" relativePoint="TOPRIGHT" x="0" y="3"/>
+						<Anchor point="BOTTOM" relativeTo="$parentTitle" relativePoint="BOTTOMRIGHT" x="0" y="-3"/>
+					</Anchors>
+					<Color r="1" g="1" b="1" a="0.13"/>
+				</Texture>
+				<Texture parentKey="RevenueDivider">
+					<Size x="1"/>
+					<Anchors>
+						<Anchor point="TOP" relativeTo="$parentIn" relativePoint="TOPRIGHT" x="0" y="3"/>
+						<Anchor point="BOTTOM" relativeTo="$parentIn" relativePoint="BOTTOMRIGHT" x="0" y="-3"/>
+					</Anchors>
+					<Color r="1" g="1" b="1" a="0.13"/>
 				</Texture>
 			</Layer>
 		</Layers>
+		<Scripts>
+			<OnMouseUp>if button == "LeftButton" then Accountant.SelectCharacterRow(self); end</OnMouseUp>
+			<OnEnter>
+				if self.characterKey then
+					GameTooltip:SetOwner(self, "ANCHOR_RIGHT");
+					GameTooltip:SetText(Accountant.CharacterLabel(self.characterKey));
+					GameTooltip:Show();
+				end
+			</OnEnter>
+			<OnLeave>if GameTooltip:IsOwned(self) then GameTooltip:Hide(); end</OnLeave>
+		</Scripts>
 	</Frame>
 
 	<!-- Main Window / added inherits & onload -->
 	<Frame name="AccountantFrame" toplevel="true" enableMouse="true" frameStrata="HIGH" movable="true" parent="UIParent" hidden="true" inherits="BackdropTemplate">
 		<Size>
-			<AbsDimension x="440" y="539" />
+			<AbsDimension x="520" y="584" />
 		</Size>
 		<Anchors>
 			<Anchor point="TOPLEFT">
@@ -132,12 +198,12 @@
 				<!-- Title of the frame -->
 				<FontString name="$parentTitleText" inherits="GameFontHighlight" text="SOME_TITLE">
 					<Size>
-						<AbsDimension x="300" y="14" />
+						<AbsDimension x="380" y="14" />
 					</Size>
 					<Anchors>
 						<Anchor point="TOP" relativePoint="TOP">
 							<Offset>
-								<AbsDimension x="30" y="-16" />
+								<AbsDimension x="0" y="-16" />
 							</Offset>
 						</Anchor>
 					</Anchors>
@@ -145,12 +211,12 @@
 				<!-- 3 labels for template rows -->
 				<FontString name="$parentSource" inherits="GameFontHighlight" justifyH = "CENTER">
 					<Size>
-						<AbsDimension x="100" y="14" />
+						<AbsDimension x="140" y="14" />
 					</Size>
 					<Anchors>
 						<Anchor point="TOPLEFT" relativePoint="TOPLEFT">
 							<Offset>
-								<AbsDimension x="24" y="-130" />
+								<AbsDimension x="20" y="-150" />
 							</Offset>
 						</Anchor>
 					</Anchors>
@@ -158,7 +224,7 @@
 				<!--  -->
 				<FontString name="$parentIn" inherits="GameFontHighlight" justifyH = "CENTER">
 					<Size>
-						<AbsDimension x="150" y="14" />
+						<AbsDimension x="174" y="14" />
 					</Size>
 					<Anchors>
 						<Anchor point="LEFT" relativeTo="$parentSource" relativePoint="RIGHT">
@@ -171,7 +237,7 @@
 				<!--  -->
 				<FontString name="$parentOut" inherits="GameFontHighlight" justifyH = "CENTER">
 					<Size>
-						<AbsDimension x="150" y="14" />
+						<AbsDimension x="174" y="14" />
 					</Size>
 					<Anchors>
 						<Anchor point="LEFT" relativeTo="$parentIn" relativePoint="RIGHT">
@@ -181,12 +247,65 @@
 						</Anchor>
 					</Anchors>
 				</FontString>
+				<!-- Column dividers follow the header widths on every tab. -->
+				<Texture parentKey="SourceHeaderDivider">
+					<Size x="1"/>
+					<Anchors>
+						<Anchor point="TOP" relativeTo="$parentSource" relativePoint="TOPRIGHT" x="0" y="2"/>
+						<Anchor point="BOTTOM" relativeTo="$parentSource" relativePoint="BOTTOMRIGHT" x="0" y="0"/>
+					</Anchors>
+					<Color r="1" g="1" b="1" a="0.13"/>
+				</Texture>
+				<Texture parentKey="RevenueHeaderDivider">
+					<Size x="1"/>
+					<Anchors>
+						<Anchor point="TOP" relativeTo="$parentIn" relativePoint="TOPRIGHT" x="0" y="2"/>
+						<Anchor point="BOTTOM" relativeTo="$parentIn" relativePoint="BOTTOMRIGHT" x="0" y="0"/>
+					</Anchors>
+					<Color r="1" g="1" b="1" a="0.13"/>
+				</Texture>
+				<!-- Outer grid: 4-unit side padding, 2-unit header padding, bottom of final row pitch. -->
+				<Texture parentKey="TableTopEdge">
+					<Size y="1"/>
+					<Anchors>
+						<Anchor point="LEFT" relativePoint="TOPLEFT" x="16" y="-148"/>
+						<Anchor point="RIGHT" relativePoint="TOPLEFT" x="512" y="-148"/>
+					</Anchors>
+					<Color r="1" g="1" b="1" a="0.13"/>
+				</Texture>
+				<Texture parentKey="TableBottomEdge">
+					<Size y="1"/>
+					<Anchors>
+						<Anchor point="LEFT" relativePoint="TOPLEFT" x="16" y="-464"/>
+						<Anchor point="RIGHT" relativePoint="TOPLEFT" x="512" y="-464"/>
+					</Anchors>
+					<Color r="1" g="1" b="1" a="0.13"/>
+				</Texture>
+				<Texture parentKey="TableLeftEdge">
+					<Size x="1"/>
+					<Anchors>
+						<Anchor point="TOP" relativePoint="TOPLEFT" x="16" y="-148"/>
+						<Anchor point="BOTTOM" relativePoint="TOPLEFT" x="16" y="-464"/>
+					</Anchors>
+					<Color r="1" g="1" b="1" a="0.13"/>
+				</Texture>
+				<Texture parentKey="TableRightEdge">
+					<Size x="1"/>
+					<Anchors>
+						<Anchor point="TOP" relativePoint="TOPLEFT" x="512" y="-148"/>
+						<Anchor point="BOTTOM" relativePoint="TOPLEFT" x="512" y="-464"/>
+					</Anchors>
+					<Color r="1" g="1" b="1" a="0.13"/>
+				</Texture>
+				<FontString name="$parentCharacterPage" inherits="GameFontHighlightSmall" hidden="true">
+					<Anchors><Anchor point="BOTTOM" x="0" y="96"/></Anchors>
+				</FontString>
 				<!-- Revenue -->
 				<FontString name="$parentTotalIn" inherits="AccountantTextTemplate" justifyH = "LEFT">
 					<Anchors>
 						<Anchor point="TOPLEFT" relativeTo="$parent" relativePoint="TOPLEFT">
 							<Offset>
-								<AbsDimension x="20" y="-65" />
+								<AbsDimension x="20" y="-77" />
 							</Offset>
 						</Anchor>
 					</Anchors>
@@ -194,109 +313,67 @@
 				<!--  -->
 				<FontString name="$parentTotalInValue" inherits="AccountantValueTemplate" justifyH = "RIGHT">
 					<Anchors>
-						<Anchor point="LEFT" relativeTo="$parentTotalIn" relativePoint="RIGHT">
-							<Offset>
-								<AbsDimension x="0" y="0" />
-							</Offset>
-						</Anchor>
+						<Anchor point="TOPLEFT" relativeTo="$parentTotalIn" relativePoint="TOPRIGHT" x="0" y="0"/>
 					</Anchors>
 				</FontString>
 				<!-- Expense -->
 				<FontString name="$parentTotalOut" inherits="AccountantTextTemplate" justifyH = "LEFT">
 					<Anchors>
-						<Anchor point="TOP" relativeTo="$parentTotalIn" relativePoint="BOTTOM">
-							<Offset>
-								<AbsDimension x="0" y="-3" />
-							</Offset>
-						</Anchor>
+						<Anchor point="TOPLEFT" relativeTo="$parentTotalIn" relativePoint="TOPLEFT" x="0" y="-13"/>
 					</Anchors>
 				</FontString>
 				<!--  -->
 				<FontString name="$parentTotalOutValue" inherits="AccountantValueTemplate" justifyH = "RIGHT">
 					<Anchors>
-						<Anchor point="LEFT" relativeTo="$parentTotalOut" relativePoint="RIGHT">
-							<Offset>
-								<AbsDimension x="0" y="0" />
-							</Offset>
-						</Anchor>
+						<Anchor point="TOPRIGHT" relativeTo="$parentTotalInValue" relativePoint="TOPRIGHT" x="0" y="-13"/>
 					</Anchors>
 				</FontString>
 
 				<!-- Net of Revenue - Expense -->
 				<FontString name="$parentTotalFlow" inherits="AccountantTextTemplate" justifyH = "LEFT">
 					<Anchors>
-						<Anchor point="TOP" relativeTo="$parentTotalOut" relativePoint="BOTTOM">
-							<Offset>
-								<AbsDimension x="0" y="-3" />
-							</Offset>
-						</Anchor>
+						<Anchor point="TOPLEFT" relativeTo="$parentTotalIn" relativePoint="TOPLEFT" x="0" y="-26"/>
 					</Anchors>
 				</FontString>
 				<!--  -->
 				<FontString name="$parentTotalFlowValue" inherits="AccountantValueTemplate" justifyH = "RIGHT">
 					<Anchors>
-						<Anchor point="LEFT" relativeTo="$parentTotalFlow" relativePoint="RIGHT">
-							<Offset>
-								<AbsDimension x="0" y="0" />
-							</Offset>
-						</Anchor>
+						<Anchor point="TOPRIGHT" relativeTo="$parentTotalInValue" relativePoint="TOPRIGHT" x="0" y="-26"/>
 					</Anchors>
 				</FontString>
 				<!--  -->
 				<FontString name="$parentTotalWarband" inherits="AccountantTextTemplate" justifyH = "LEFT">
 					<Anchors>
-						<Anchor point="TOP" relativeTo="$parentTotalFlow" relativePoint="BOTTOM">
-							<Offset>
-								<AbsDimension x="0" y="-3" />
-							</Offset>
-						</Anchor>
+						<Anchor point="TOPLEFT" relativeTo="$parentTotalIn" relativePoint="TOPLEFT" x="0" y="-39"/>
 					</Anchors>
 				</FontString>
 				<FontString name="$parentTotalWarbandValue" inherits="AccountantValueTemplate" justifyH = "RIGHT">
 					<Anchors>
-						<Anchor point="LEFT" relativeTo="$parentTotalWarband" relativePoint="RIGHT">
-							<Offset>
-								<AbsDimension x="0" y="0" />
-							</Offset>
-						</Anchor>
+						<Anchor point="TOPRIGHT" relativeTo="$parentTotalInValue" relativePoint="TOPRIGHT" x="0" y="-39"/>
 					</Anchors>
 				</FontString>
 				<FontString name="$parentMoneyTotal" inherits="AccountantTextTemplate" justifyH = "LEFT">
 					<Anchors>
-						<Anchor point="TOP" relativeTo="$parentTotalWarband" relativePoint="BOTTOM">
-							<Offset>
-								<AbsDimension x="0" y="-3" />
-							</Offset>
-						</Anchor>
+						<Anchor point="TOPLEFT" relativeTo="$parentTotalIn" relativePoint="TOPLEFT" x="0" y="-52"/>
 					</Anchors>
 				</FontString>
 				<FontString name="$parentMoneyTotalValue" inherits="AccountantValueTemplate" justifyH = "RIGHT">
 					<Anchors>
-						<Anchor point="LEFT" relativeTo="$parentMoneyTotal" relativePoint="RIGHT">
-							<Offset>
-								<AbsDimension x="0" y="0" />
-							</Offset>
-						</Anchor>
+						<Anchor point="TOPRIGHT" relativeTo="$parentTotalInValue" relativePoint="TOPRIGHT" x="0" y="-52"/>
 					</Anchors>
 				</FontString>
-				<!-- Week start -->
-				<FontString name="$parentExtra" inherits="GameFontHighlightSmall">
+				<!-- Period status uses the same columns as the summary, just above Revenue.
+				     The date is only populated on Week, Month and Year. -->
+				<FontString name="$parentExtra" inherits="GameFontHighlightSmall" justifyH="LEFT" justifyV="MIDDLE" wordwrap="false">
+					<Size x="120" y="10"/>
 					<Anchors>
-						<Anchor point="TOP" relativePoint="TOPLEFT">
-							<Offset>
-								<AbsDimension x="240" y="-39" />
-							</Offset>
-						</Anchor>
+						<Anchor point="BOTTOMLEFT" relativeTo="$parentTotalIn" relativePoint="TOPLEFT" x="0" y="4"/>
 					</Anchors>
 				</FontString>
-				<!--  -->
-				<FontString name="$parentExtraValue" inherits="GameFontNormalSmall">
+				<FontString name="$parentExtraValue" inherits="GameFontNormalSmall" justifyH="RIGHT" justifyV="MIDDLE" wordwrap="false">
+					<Size x="180" y="10"/>
 					<Anchors>
-						<Anchor point="TOP" relativeTo="$parentExtra" relativePoint="BOTTOM">
-							<Offset>
-								<AbsDimension x="0" y="0" />
-							</Offset>
-						</Anchor>
+						<Anchor point="TOPRIGHT" relativeTo="$parentTotalInValue" relativePoint="TOPRIGHT" x="0" y="14"/>
 					</Anchors>
 				</FontString>
 				<!-- near bottom of Window -->
@@ -316,23 +393,49 @@
 		</Layers>
 
 		<Frames>
-			<Frame name="Accountant_CharDropDown" inherits="UIDropDownMenuTemplate" id="1" hidden="false">
+			<Button name="Accountant_CharDropDown" inherits="BackdropTemplate" id="1" hidden="false">
 				<Size>
-					<AbsDimension x="150" y="16"/>
+					<AbsDimension x="256" y="24"/>
 				</Size>
 				<Anchors>
 					<Anchor point="TOPLEFT" relativeTo="$parent" relativePoint="TOPLEFT">
 						<Offset>
-							<AbsDimension x="0" y="-10"/>
+							<AbsDimension x="20" y="-34"/>
 						</Offset>
 					</Anchor>
 				</Anchors>
+				<Layers>
+					<Layer level="ARTWORK">
+						<FontString parentKey="Label" inherits="GameFontHighlight" justifyH="LEFT" wordwrap="false">
+							<Anchors>
+								<Anchor point="LEFT" x="8" y="0"/>
+								<Anchor point="RIGHT" x="-28" y="0"/>
+							</Anchors>
+						</FontString>
+						<Texture file="Interface\Buttons\UI-ScrollBar-ScrollDownButton-Up">
+							<Size x="22" y="22"/>
+							<Anchors>
+								<Anchor point="RIGHT" x="-2" y="0"/>
+							</Anchors>
+						</Texture>
+					</Layer>
+				</Layers>
 				<Scripts>
-					<OnShow>
-						Accountant.CharDropDown_OnShow();
-					</OnShow>
+					<OnClick>Accountant.CharDropDown_Toggle();</OnClick>
 				</Scripts>
-			</Frame>
+			</Button>
+			<EditBox name="Accountant_CharSearch" inherits="SearchBoxTemplate" autoFocus="false" hidden="false" letters="64">
+				<Size x="200" y="22"/>
+				<Anchors>
+					<Anchor point="LEFT" relativeTo="Accountant_CharDropDown" relativePoint="RIGHT" x="12" y="0"/>
+				</Anchors>
+				<Scripts>
+					<OnTextChanged inherit="append">Accountant.CharacterSearch_OnTextChanged(self, userInput);</OnTextChanged>
+					<OnEnterPressed inherit="append">Accountant.CharacterSearch_OnEnter(self);</OnEnterPressed>
+					<OnEscapePressed inherit="append">Accountant.CharacterSearch_OnEscape();</OnEscapePressed>
+					<OnHide inherit="append">Accountant.CharacterSearch_OnHide();</OnHide>
+				</Scripts>
+			</EditBox>
 			<Frame name="AccountantMoneyTotal">
 				<Anchors>
 					<Anchor point="TOP" relativeTo="Accountant_CharDropDown" relativePoint="BOTTOM">
@@ -346,7 +449,7 @@
 				<Anchors>
 					<Anchor point="TOPRIGHT" relativeTo="$parent" relativePoint="TOPRIGHT">
 						<Offset>
-							<AbsDimension x="-70" y="-70" />
+							<AbsDimension x="-146" y="-86" />
 						</Offset>
 					</Anchor>
 				</Anchors>
@@ -358,7 +461,7 @@
 				<Anchors>
 					<Anchor point="BOTTOMLEFT" relativeTo="AccountantFrameAllianceToggleButton" relativePoint="TOPLEFT">
 						<Offset>
-							<AbsDimension x="0" y="0" />
+							<AbsDimension x="0" y="5" />
 						</Offset>
 					</Anchor>
 				</Anchors>
@@ -366,11 +469,15 @@
 					<OnClick>Accountant.Button_Horde_Toggle(self);</OnClick>
 				</Scripts>
 			</CheckButton>
+			<CheckButton name="AccountantFrameAllRealmsToggleButton" inherits="InterfaceOptionsCheckButtonTemplate">
+				<Anchors><Anchor point="TOPLEFT" relativeTo="AccountantFrameAllianceToggleButton" relativePoint="BOTTOMLEFT" x="0" y="-5"/></Anchors>
+				<Scripts><OnClick>Accountant.SetAllRealms(self:GetChecked());</OnClick></Scripts>
+			</CheckButton>
 			<Frame name="$parentRow1" inherits="AccountantRowTemplate">
 				<Anchors>
 					<Anchor point="TOPLEFT" relativeTo="$parent" relativePoint="TOPLEFT">
 						<Offset>
-							<AbsDimension x="21" y="-141" />
+							<AbsDimension x="15" y="-164" />
 						</Offset>
 					</Anchor>
 				</Anchors>
@@ -509,71 +616,97 @@
 						</Offset>
 					</Anchor>
 				</Anchors>
+				<Scripts><OnClick>self:GetParent():Hide();</OnClick></Scripts>
+			</Button>
+			<Button name="$parentSettingsButton">
+				<Size x="20" y="20"/>
+				<Anchors>
+					<Anchor point="RIGHT" relativeTo="$parentCloseButton" relativePoint="LEFT" x="-1" y="0"/>
+				</Anchors>
+				<Scripts>
+					<OnClick>GameTooltip:Hide(); Accountant.OpenSettings();</OnClick>
+					<OnEnter>Accountant.SettingsButton_OnEnter(self);</OnEnter>
+					<OnLeave>if GameTooltip:IsOwned(self) then GameTooltip:Hide(); end</OnLeave>
+				</Scripts>
+				<!-- Gear_64 is a 2x2 sprite sheet: use only the top-left cog. -->
+				<NormalTexture file="Interface\WorldMap\Gear_64">
+					<TexCoords left="0" right="0.5" top="0" bottom="0.5"/>
+				</NormalTexture>
+				<HighlightTexture file="Interface\WorldMap\Gear_64" alphaMode="ADD">
+					<TexCoords left="0" right="0.5" top="0" bottom="0.5"/>
+				</HighlightTexture>
 			</Button>
 			<Button name="$parentTab1" inherits="AccountantTabTemplate" id="1">
 				<Anchors>
-					<Anchor point="BOTTOMLEFT">
-						<Offset>
-							<AbsDimension x="15" y="46" />
-						</Offset>
-					</Anchor>
+					<Anchor point="BOTTOMLEFT" relativePoint="BOTTOMLEFT" x="13" y="57"/>
 				</Anchors>
 			</Button>
 			<Button name="$parentTab2" inherits="AccountantTabTemplate" id="2">
 				<Anchors>
-					<Anchor point="LEFT" relativeTo="$parentTab1" relativePoint="RIGHT">
-						<Offset>
-							<AbsDimension x="-15" y="0" />
-						</Offset>
-					</Anchor>
+					<Anchor point="BOTTOMLEFT" relativePoint="BOTTOMLEFT" x="84" y="57"/>
 				</Anchors>
 			</Button>
 			<Button name="$parentTab3" inherits="AccountantTabTemplate" id="3">
 				<Anchors>
-					<Anchor point="LEFT" relativeTo="$parentTab2" relativePoint="RIGHT">
-						<Offset>
-							<AbsDimension x="-15" y="0" />
-						</Offset>
-					</Anchor>
+					<Anchor point="BOTTOMLEFT" relativePoint="BOTTOMLEFT" x="155" y="57"/>
+				</Anchors>
+			</Button>
+			<Button name="$parentTab6" inherits="AccountantTabTemplate" id="6">
+				<Anchors>
+					<Anchor point="BOTTOMLEFT" relativePoint="BOTTOMLEFT" x="226" y="57"/>
+				</Anchors>
+			</Button>
+			<Button name="$parentTab7" inherits="AccountantTabTemplate" id="7">
+				<Anchors>
+					<Anchor point="BOTTOMLEFT" relativePoint="BOTTOMLEFT" x="297" y="57"/>
 				</Anchors>
 			</Button>
 			<Button name="$parentTab4" inherits="AccountantTabTemplate" id="4">
 				<Anchors>
-					<Anchor point="LEFT" relativeTo="$parentTab3" relativePoint="RIGHT">
-						<Offset>
-							<AbsDimension x="-15" y="0" />
-						</Offset>
-					</Anchor>
+					<Anchor point="BOTTOMLEFT" relativePoint="BOTTOMLEFT" x="368" y="57"/>
 				</Anchors>
 			</Button>
 			<Button name="$parentTab5" inherits="AccountantTabTemplate" id="5">
 				<Anchors>
-					<Anchor point="BOTTOMRIGHT" relativePoint="BOTTOMRIGHT">
-						<Offset>
-							<AbsDimension x="-40" y="46" />
-						</Offset>
-					</Anchor>
+					<Anchor point="BOTTOMLEFT" relativePoint="BOTTOMLEFT" x="439" y="57"/>
 				</Anchors>
 			</Button>
-			<Frame name="$parentCacheAmount" inherits="MoneyInputFrameTemplate">
+			<Button name="$parentCharacterPrevious" inherits="UIPanelButtonTemplate" text="&lt;" hidden="true">
+				<Size x="36" y="22"/>
+				<Anchors><Anchor point="BOTTOM" x="-65" y="90"/></Anchors>
+				<Scripts><OnClick>Accountant.ChangeCharacterPage(-1);</OnClick></Scripts>
+			</Button>
+			<Button name="$parentCharacterNext" inherits="UIPanelButtonTemplate" text="&gt;" hidden="true">
+				<Size x="36" y="22"/>
+				<Anchors><Anchor point="BOTTOM" x="65" y="90"/></Anchors>
+				<Scripts><OnClick>Accountant.ChangeCharacterPage(1);</OnClick></Scripts>
+			</Button>
+			<Frame name="$parentCacheAmount">
+				<Size x="220" y="22"/>
 				<Anchors>
-					<Anchor point="TOPLEFT" relativeTo="$parentCacheBox" relativePoint="BOTTOMLEFT">
-						<Offset>
-							<AbsDimension x="0" y="0" />
-						</Offset>
-					</Anchor>
+					<Anchor point="TOPLEFT" relativeTo="$parentCacheBox" relativePoint="BOTTOMLEFT" x="5" y="0"/>
 				</Anchors>
+				<Frames>
+					<EditBox name="$parentGold" inherits="AccountantCacheInputTemplate" letters="12">
+						<Size x="92" y="22"/>
+						<Anchors><Anchor point="LEFT" relativePoint="LEFT" x="0" y="0"/></Anchors>
+					</EditBox>
+					<EditBox name="$parentSilver" inherits="AccountantCacheInputTemplate" letters="2">
+						<Size x="52" y="22"/>
+						<Anchors><Anchor point="LEFT" relativeTo="$parentGold" relativePoint="RIGHT" x="12" y="0"/></Anchors>
+					</EditBox>
+					<EditBox name="$parentCopper" inherits="AccountantCacheInputTemplate" letters="2">
+						<Size x="52" y="22"/>
+						<Anchors><Anchor point="LEFT" relativeTo="$parentSilver" relativePoint="RIGHT" x="12" y="0"/></Anchors>
+					</EditBox>
+				</Frames>
 			</Frame>
 			<Button name="$parentCacheUpdate" inherits="UIPanelButtonTemplate">
 				<Size>
 					<AbsDimension x="80" y="22"/>
 				</Size>
 				<Anchors>
-					<Anchor point="LEFT" relativeTo="$parentCacheAmount" relativePoint="RIGHT">
-						<Offset>
-							<AbsDimension x="0" y="0"/>
-						</Offset>
-					</Anchor>
+					<Anchor point="LEFT" relativeTo="$parentCacheAmountCopper" relativePoint="RIGHT" x="12" y="0"/>
 				</Anchors>
 				<Scripts>
 					<OnClick>Accountant.CacheBoxUpdate();</OnClick>
@@ -584,7 +717,7 @@
 			<OnLoad inherit="prepend">				
 				-- Make Frame Moveable.
 				tinsert(UISpecialFrames, "AccountantFrame");
-				UIPanelWindows["AccountantFrame"] = { area = "left", pushable = 11 };
+				self:SetClampedToScreen(true);
 				self:RegisterForDrag("LeftButton");
 
 				-- Setup
@@ -592,10 +725,10 @@
 			</OnLoad>
 			<OnShow>Accountant.OnShow();</OnShow>
 			<OnHide>Accountant.OnHide();</OnHide>
-			<OnEvent>Accountant.OnEvent(event, arg1);</OnEvent>
-			<OnDragStart>self:StartMoving();</OnDragStart>
-			<OnDragStop>self:StopMovingOrSizing();</OnDragStop>
-			<OnMouseUp>self:StopMovingOrSizing();</OnMouseUp>
+			<OnEvent>Accountant.OnEvent(event, ...);</OnEvent>
+			<OnDragStart>Accountant.StartWindowDrag();</OnDragStart>
+			<OnDragStop>Accountant.StopWindowDrag();</OnDragStop>
+			<OnMouseUp>Accountant.StopWindowDrag();</OnMouseUp>
 		</Scripts>
 	</Frame>
 	<GameTooltip name="AccountantTooltip" inherits="GameTooltipTemplate" parent="UIParent" hidden="true" />
