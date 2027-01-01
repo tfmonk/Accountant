@@ -1,0 +1,25 @@
+name: Release candidate (dry run only)
+
+on:
+  push:
+    tags:
+      - '[0-9]*.[0-9]*.[0-9]*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  require-tag:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require an intentional version tag
+        shell: bash
+        run: |
+          [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+  validate:
+    needs: require-tag
+    uses: ./.github/workflows/ci.yml
+
+# Production publishing is intentionally not implemented yet.
+# Enable it only after an in-game installation test and maintainer approval.
