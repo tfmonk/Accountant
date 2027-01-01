@@ -1,0 +1,13 @@
+package-as: Accountant
+manual-changelog: ChangeLog.md
+
+ignore:
+  - tests
+  - .github
+  - .vscode
+  - .gitignore
+  - .gitattributes
+  - .editorconfig
+  - .luacheckrc
+
+enable-nolib-creation: no

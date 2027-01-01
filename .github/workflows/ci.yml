@@ -1,0 +1,67 @@
+name: Accountant CI and package validation
+
+on:
+  push:
+    branches: [main] # Feature branches are checked by pull_request, not push
+  pull_request:
+  workflow_call:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install Lua
+        run: sudo apt-get update && sudo apt-get install -y lua5.4
+      - name: Regression and locale tests
+        run: lua5.4 tests/regressions.lua
+      - name: Layout tests
+        run: python3 tests/layout.py
+      - name: Offline release publishing tests
+        run: python3 tests/test_publish_release.py
+      - name: Validate release metadata
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$(git cat-file -t "$GITHUB_REF")" = tag
+            git merge-base --is-ancestor HEAD refs/remotes/origin/main
+            python3 tests/release_package.py --tag "$GITHUB_REF_NAME"
+          else
+            python3 tests/release_package.py
+          fi
+      - name: Build ZIP without publishing
+        uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2
+        with:
+          args: -d -l
+          pandoc: 'false'
+      - name: Validate ZIP
+        shell: bash
+        run: |
+          shopt -s nullglob
+          packages=(.release/*.zip)
+          test "${#packages[@]}" -eq 1
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            python3 tests/release_package.py --tag "$GITHUB_REF_NAME" --zip "${packages[0]}"
+            python3 tests/publish_release.py prepare "$GITHUB_REF_NAME" .release
+          else
+            python3 tests/release_package.py --zip "${packages[0]}"
+          fi
+      - name: Save installable package as workflow artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          archive: false # download the original Packager ZIP, without wrapping it
+          path: .release/*.zip
+          if-no-files-found: error
+          retention-days: 14
+          include-hidden-files: true # restricted to the ZIP glob above
