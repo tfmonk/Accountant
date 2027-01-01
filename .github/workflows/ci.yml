@@ -28,6 +28,8 @@ jobs:
         run: lua5.4 tests/regressions.lua
       - name: Layout tests
         run: python3 tests/layout.py
+      - name: Offline release publishing tests
+        run: python3 tests/test_publish_release.py
       - name: Validate release metadata
         shell: bash
         run: |
@@ -51,6 +53,7 @@ jobs:
           test "${#packages[@]}" -eq 1
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             python3 tests/release_package.py --tag "$GITHUB_REF_NAME" --zip "${packages[0]}"
+            python3 tests/publish_release.py prepare "$GITHUB_REF_NAME" .release
           else
             python3 tests/release_package.py --zip "${packages[0]}"
           fi
