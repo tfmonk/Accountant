@@ -1,0 +1,60 @@
+name: Accountant CI and package validation
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install Lua
+        run: sudo apt-get update && sudo apt-get install -y lua5.4
+      - name: Regression and locale tests
+        run: lua5.4 tests/regressions.lua
+      - name: Layout tests
+        run: python3 tests/layout.py
+      - name: Validate release metadata
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$(git cat-file -t "$GITHUB_REF")" = tag
+            git merge-base --is-ancestor HEAD refs/remotes/origin/main
+            python3 tests/release_package.py --tag "$GITHUB_REF_NAME"
+          else
+            python3 tests/release_package.py
+          fi
+      - name: Build ZIP without publishing
+        uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2
+        with:
+          args: -d -l
+          pandoc: 'false'
+      - name: Validate ZIP
+        shell: bash
+        run: |
+          shopt -s nullglob
+          packages=(.release/*.zip)
+          test "${#packages[@]}" -eq 1
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            python3 tests/release_package.py --tag "$GITHUB_REF_NAME" --zip "${packages[0]}"
+          else
+            python3 tests/release_package.py --zip "${packages[0]}"
+          fi
+      - name: Save installable package as workflow artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Accountant-package
+          path: .release/*.zip
+          if-no-files-found: error
+          retention-days: 14
+          include-hidden-files: true # restricted to the ZIP glob above
