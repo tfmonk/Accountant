@@ -30,7 +30,9 @@ The generated ZIP must have exactly one top-level Accountant folder, include
 the expected runtime files, and contain the case-correct TOC and XML file
 references. Development files including .vscode, tests and .github are excluded.
 
-Download the ZIP artifact from an Actions run, extract it into a separate
+Download the versioned Accountant-*.zip artifact from an Actions run. It is
+uploaded directly (without a second ZIP wrapper) and contains Accountant/.
+Extract it once into a separate
 test installation's Interface/AddOns directory, back up SavedVariables and
 test in Retail using tests/README.md. Simulations do not replace live testing.
 
